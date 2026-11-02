@@ -102,7 +102,7 @@ behavior and event limitations.
 Canvas 2D is an opt-in experimental subset (`cwv-args: beta-enable-canvas`). Dirty canvas frames reuse their existing texture where supported; resizing the canvas recreates the backing texture. The current optimization reduces per-frame allocation churn but still uploads the full backing bitmap when dirty.
 The current context supports `getContext("2d")`, `fillRect`, `strokeRect`,
 `clearRect`, `beginPath`, `moveTo`, `lineTo`, `closePath`, `rect`,
-`quadraticCurveTo`, `bezierCurveTo`, `arc`, `save`, `restore`, `fill`, and `stroke`; properties are
+`quadraticCurveTo`, `bezierCurveTo`, `arc`, `ellipse`, `save`, `restore`, `fill`, and `stroke`; properties are
 `fillStyle`, `strokeStyle`, `lineWidth`, and `globalAlpha`. Curves are approximated
 with line segments, and transforms, text, gradients, patterns, image drawing,
 pixel APIs, clipping paths, full compositing semantics, WebGL,

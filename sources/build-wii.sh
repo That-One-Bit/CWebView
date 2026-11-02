@@ -1,24 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# build-wii.sh - Wii port scaffolding for CWebView (libogc + GRRLIB).
+# build-wii.sh - Wii build for CWebView (developer-managed libogc + GRRLIB).
 #
 # STATUS: FULL BUILD (2026-10-03): the shared engine + the complete Wii
 # port (app loop, CWMenu shell, IR cursor, software keyboard, HTTP
 # fetch) link into boot.dol and ship as an HBC-ready SD package
-# (build/wii/sdcard/apps/cwebview).  The script (1) installs/verifies
-# the Wii homebrew toolchain, (2) compiles the tree with devkitPPC,
+# (build/wii/sdcard/apps/cwebview). The script uses the developer-managed
+# Wii homebrew toolchain, compiles the tree with devkitPPC,
 # (3) links with GRRLIB/libogc and converts to boot.dol, (4) stages the
 # manifest-driven SD layout (boot.dol, meta.xml, icon, web/, assets/).
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tools/cwv_term.sh"
 CWV_GCC_COLOR=""; [[ $CWV_USE_COLOR -eq 1 ]] && CWV_GCC_COLOR="-fdiagnostics-color=always"
-# scratch dir for downloads; shared by the pacman installer AND the
-# GRRLIB source build, so it must exist on EVERY path (bug report
-# 2026-09-23 (34): "TMP: unbound variable" when devkitPro was already
-# installed and the installer branch never ran).
-TMP="${TMP:-$(mktemp -d)}"
-# escalate only when not root (root boxes often have no sudo at all)
-SUDO=""; [[ $EUID -ne 0 ]] && SUDO="sudo"
 AUTO_YES=0
 for a in "$@"; do
   case "$a" in
@@ -216,68 +209,9 @@ WII_SAVE_PY
   esac
 fi
 
-confirm() {
-  [[ $AUTO_YES -eq 1 ]] && return 0
-  local reply; read -r -p "$1 [y/N] " reply || return 1
-  [[ "$reply" == [Yy]* ]]
-}
-ensure_host_tools() {
-  local missing=()
-  for t in curl git; do
-    command -v "$t" >/dev/null 2>&1 || missing+=("$t")
-  done
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "Missing host tools: ${missing[*]}"
-    if command -v apt-get >/dev/null 2>&1; then
-      confirm "Install them with apt-get now?" || { echo "Install the tools above, then re-run." >&2; exit 1; }
-      SUDO=""; [[ $EUID -ne 0 ]] && SUDO="sudo"
-      $SUDO apt-get update -y && $SUDO apt-get install -y "${missing[@]}"
-    else
-      echo "No apt-get here; install ${missing[*]} manually, then re-run." >&2; exit 1
-    fi
-  fi
-}
-ensure_host_tools
-
 if [[ -n "${CWV_WEBAPP_OVERRIDE:-}" ]]; then WII_WEBAPP_DIR="$CWV_WEBAPP_OVERRIDE"; fi
 
-# --- toolchain: the same devkitPro pacman as the Wii U -------------------
-PAC=""
-for c in dkp-pacman /opt/devkitpro/pacman/bin/pacman; do
-  command -v "$c" >/dev/null 2>&1 && PAC="$c" && break
-done
-if [[ -z "$PAC" ]]; then
-  echo "devkitPro pacman not found."
-  confirm "Download and install the devkitPro pacman now (official installer)?" || {
-    echo "Install devkitPro first: https://devkitpro.org/wiki/Getting_Started" >&2; exit 1; }
-  case "$(uname -s)" in
-    Linux)
-      curl -L -o "$TMP/dkp.sh" https://apt.devkitpro.org/install-devkitpro-pacman
-      $SUDO bash "$TMP/dkp.sh" ;;
-    Darwin)
-      curl -L -o "$TMP/dkp.sh" https://brew.devkitpro.org/install-devkitpro-pacman
-      bash "$TMP/dkp.sh" ;;
-    *) echo "Unsupported OS; see https://devkitpro.org/wiki/Getting_Started" >&2; exit 1 ;;
-  esac
-  command -v dkp-pacman >/dev/null 2>&1 || { echo "dkp-pacman still not on PATH; reopen your shell and re-run." >&2; exit 1; }
-  PAC="dkp-pacman"
-fi
-
-# devkitPro's actual package names (verified against the official repos):
-# the toolchain is "devkitPPC" and the libraries are "libogc",
-# "libfat-ogc" and the ppc-* portlibs - NOT wii-devkitppc/wii-libogc
-# (those were guesses and pacman could not resolve them).  GRRLIB has
-# NO package: it is built from its GitHub source below.
-if confirm "Install/verify the Wii toolchain packages (devkitPPC, libogc, portlibs, GRRLIB deps)?"; then
-"$PAC" -Sy --needed devkitPPC libogc libfat-ogc \
-  ppc-libpng ppc-freetype ppc-libjpeg-turbo ppc-bzip2 ppc-brotli
-else
-  # 'n' is not fatal: continue with the installed toolchain (the
-  # devkitPPC check below still exits with a clear message if the
-  # compiler is genuinely absent).
-  echo "[wii] skipping toolchain package sync (build continues with the installed toolchain)."
-fi
-
+# --- toolchain: use the developer's existing devkitPro installation ---
 DEVKITPPC="${DEVKITPPC:-/opt/devkitpro/devkitPPC}"
 # BUG 37 (hardware report): these must be EXPORTED - GRRLIB's pngu
 # Makefile reads DEVKITPPC from the ENVIRONMENT ("Please set DEVKITPPC
@@ -287,42 +221,8 @@ export DEVKITPPC
 export DEVKITPRO="${DEVKITPRO:-$(dirname "$DEVKITPPC")}"
 [[ -x "$DEVKITPPC/bin/powerpc-eabi-gcc" ]] || { echo "devkitPPC not found at $DEVKITPPC" >&2; exit 1; }
 
-# BUG 41 (hardware report 09/25/2026): pngu's Makefile runs
-#   `$(PREFIX)pkg-config libpng --cflags`  ==  powerpc-eabi-pkg-config libpng --cflags
-# That wrapper ships with the ppc portlibs in $DEVKITPRO/portlibs/ppc/bin,
-# which is on PATH only in a devkitPro-configured shell.  In a plain WSL
-# root shell (no devkitpro env sourced) the GRRLIB build died with
-# "powerpc-eabi-pkg-config: not found" -> pngu.c: png.h: No such file.
-# Put the portlibs bin on PATH for the GRRLIB sub-makes; if the wrapper
-# is not there, synthesize a minimal one for libpng (the only pkg-config
-# call GRRLIB makes).
-if [[ -x "$DEVKITPRO/portlibs/ppc/bin/powerpc-eabi-pkg-config" ]]; then
-  export PATH="$DEVKITPRO/portlibs/ppc/bin:$PATH"
-  echo "[wii] using devkitPro's powerpc-eabi-pkg-config ($DEVKITPRO/portlibs/ppc/bin)."
-else
-  GRRLIB_BINDIR="$TMP/dkp-bin"
-  mkdir -p "$GRRLIB_BINDIR"
-  PPC_INCL="$DEVKITPRO/portlibs/ppc/include"
-  PPC_LIB="$DEVKITPRO/portlibs/ppc/lib"
-  { echo '#!/bin/sh'
-    echo '# minimal powerpc-eabi-pkg-config shim (build-wii.sh BUG 41/43):'
-    echo '# pngu asks for libpng; the GRRLIB lib Makefile asks for'
-    echo '# freetype2 libpng libjpeg at once - ft2build.h lives in the'
-    echo '# freetype2/ subdir of the portlibs include, so that -I is'
-    echo '# REQUIRED (BUG 43: without it GRRLIB_ttf.c died on ft2build.h).'
-    echo "case "\$*" in"
-    echo "  *--cflags*) echo "-I$PPC_INCL -I$PPC_INCL/freetype2" ;;"
-    echo "  *--libs*)   echo "-L$PPC_LIB -lpng -lz -lfreetype" ;;"
-    echo "  *)          echo "-I$PPC_INCL -I$PPC_INCL/freetype2 -L$PPC_LIB -lpng -lz -lfreetype" ;;"
-    echo 'esac'
-    echo 'exit 0'
-  } > "$GRRLIB_BINDIR/powerpc-eabi-pkg-config"
-  chmod +x "$GRRLIB_BINDIR/powerpc-eabi-pkg-config"
-  export PATH="$GRRLIB_BINDIR:$PATH"
-  [[ -f "$PPC_INCL/png.h" ]] || { echo "warning: $PPC_INCL/png.h not found - install ppc-libpng (the pacman step lists it)." >&2; }
-  [[ -f "$PPC_INCL/freetype2/ft2build.h" ]] || { echo "warning: $PPC_INCL/freetype2/ft2build.h not found - install ppc-freetype (the pacman step lists it)." >&2; }
-  echo "[wii] powerpc-eabi-pkg-config wrapper not found - synthesized one for libpng."
-fi
+# All compiler and library discovery is left to the configured devkitPro
+# environment and the normal compiler/linker diagnostics.
 
 # --- pointer cursor --------------------------------------------------
 # main.c loads <package>/assets/cursor-wii.png.  Art resolution (repo
@@ -333,14 +233,7 @@ fi
 # stage assets/cursors/<keyword>.png (same rule as the console art: the
 # code arrow or console art cover a missing pack).
 
-# --- GRRLIB: no devkitPro package exists - build it from source ----------
-# (GRRLIB's own README is the source for this: clone, make, make install
-#  into /opt/devkitpro; the clone is skipped when already present.)
-GRRLIB_DIR="$TMP/grrlib"
-# 2026-10-06 (75): GRRLIB's make install targets libogc, but some setups
-# carry the headers under the Wii portlibs tree - either counts as installed
-# (his build log showed portlibs/wii/include/grrlib.h while the check only
-# looked at libogc, forcing a pointless clone+rebuild every run).
+# --- GRRLIB: use the developer-managed installation --------------------
 GRRLIB_INSTALLED=""
 for cand in "$DEVKITPRO/libogc/include/grrlib.h" \
             "$DEVKITPRO/portlibs/wii/include/grrlib.h" \
@@ -349,14 +242,9 @@ for cand in "$DEVKITPRO/libogc/include/grrlib.h" \
   [[ -f "$cand" ]] && GRRLIB_INSTALLED="$cand" && break
 done
 if [[ -z "$GRRLIB_INSTALLED" ]]; then
-  confirm "GRRLIB is not installed. Download and build it from github.com/GRRLIB/GRRLIB now?" || {
-    echo "wii build needs GRRLIB - install it, then re-run." >&2; exit 1; }
-  [[ -d "$GRRLIB_DIR" ]] || git clone --depth 1 https://github.com/GRRLIB/GRRLIB.git "$GRRLIB_DIR" || {
-    echo "GRRLIB clone failed (check network)." >&2; exit 1; }
-  (cd "$GRRLIB_DIR/GRRLIB" && make -j2 && $SUDO make install) || {
-    echo "GRRLIB build/install failed." >&2; exit 1; }
-else
-  echo "[wii] GRRLIB already installed."
+  echo "GRRLIB is required but was not found in the devkitPro Wii libraries." >&2
+  echo "Install/configure GRRLIB yourself, then rebuild." >&2
+  exit 1
 fi
 
 
@@ -459,8 +347,7 @@ for d in \
   "$DEVKITPRO/libogc/lib" "$DEVKITPRO/libogc/lib/wii" \
   "$DEVKITPRO/libfat/lib" "$DEVKITPRO/libfat/lib/wii" \
   "$DEVKITPRO/portlibs/wii/lib" "$DEVKITPRO/portlibs/ppc/lib" \
-  "$DEVKITPPC/powerpc-eabi/lib" \
-  "$GRRLIB_DIR/GRRLIB/GRRLIB" "$GRRLIB_DIR/GRRLIB/lib/pngu"; do
+  "$DEVKITPPC/powerpc-eabi/lib"; do
   [[ -d "$d" ]] && WII_LIBDIR_ARGS+=("-L$d")
 done
 WII_LIBDIRS="${WII_LIBDIR_ARGS[*]:-}"

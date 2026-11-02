@@ -6,6 +6,10 @@ var surface = document.getElementById("surface");
 if (surface.width !== 32 || surface.height !== 24) throw new Error("Canvas dimensions incorrect");
 var ctx = surface.getContext("2d");
 if (!ctx) throw new Error("Canvas 2D context missing");
+/* Non-finite angle spans must be rejected without unbounded normalization. */
+ctx.beginPath();
+ctx.arc(0, 0, 1, -1e308, 1e308, false);
+ctx.ellipse(0, 0, 1, 1, 0, -1e308, 1e308, false);
 ctx.fillStyle = "#123456";
 ctx.fillRect(0, 0, 8, 8);
 /* A second getContext must return the same context and preserve state. */
@@ -47,6 +51,10 @@ ctx.stroke();
 ctx.strokeStyle = "#00ffff";
 ctx.beginPath();
 ctx.arc(20, 16, 2, 0, Math.PI * 2, false);
+ctx.stroke();
+ctx.strokeStyle = "#ffffff";
+ctx.beginPath();
+ctx.ellipse(26, 17, 2, 1, 0, 0, Math.PI * 2, false);
 ctx.stroke();
 ctx.strokeStyle = "#ff8800";
 ctx.beginPath();

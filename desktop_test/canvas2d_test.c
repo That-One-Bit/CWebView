@@ -81,6 +81,15 @@ int main(int argc, char **argv) {
                 return 1;
             }
             {
+                const unsigned char *ellipse_pixel = n->canvas_pixels + ((size_t)17 * n->canvas_width + 28u) * 4u;
+                if (ellipse_pixel[0] != 255 || ellipse_pixel[1] != 255 ||
+                    ellipse_pixel[2] != 255 || ellipse_pixel[3] != 255) {
+                    printf("FAIL: ellipse outline pixel was %u,%u,%u,%u\n",
+                           ellipse_pixel[0], ellipse_pixel[1], ellipse_pixel[2], ellipse_pixel[3]);
+                    return 1;
+                }
+            }
+            {
                 const unsigned char *rect_pixel = n->canvas_pixels + ((size_t)3 * n->canvas_width + 27u) * 4u;
                 if (rect_pixel[0] != 0 || rect_pixel[1] != 170 || rect_pixel[2] != 255 || rect_pixel[3] != 255) {
                     printf("FAIL: rect() path fill pixel was %u,%u,%u,%u\n", rect_pixel[0], rect_pixel[1], rect_pixel[2], rect_pixel[3]);
@@ -123,7 +132,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("Canvas 2D test: PASS (context identity, path/rect fill, save/restore, quadratic/Bézier curves, arcs, fill/stroke/clear rectangles, alpha, clipping, RGBA backing store)");
+    puts("Canvas 2D test: PASS (context identity, path/rect fill, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, alpha, clipping, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;
 }

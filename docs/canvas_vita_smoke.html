@@ -17,7 +17,7 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
 <canvas id="surface" width="300" height="150"></canvas>
 <p id="status">TEST RUNNING: waiting for JavaScript...</p>
 <p>Expected image: colored rectangles, a translucent yellow block, a white cut-out, a white outlined rectangle, a purple filled triangle, and cyan/yellow curved outlines.</p>
-<p>Supported here: getContext("2d"), fillStyle, strokeStyle, lineWidth, globalAlpha, fillRect, strokeRect, clearRect, beginPath, moveTo, lineTo, closePath, rect, save, restore, fill, stroke, quadraticCurveTo, bezierCurveTo, arc.</p>
+<p>Supported here: getContext("2d"), fillStyle, strokeStyle, lineWidth, globalAlpha, fillRect, strokeRect, clearRect, beginPath, moveTo, lineTo, closePath, rect, save, restore, fill, stroke, quadraticCurveTo, bezierCurveTo, arc, ellipse.</p>
 <script>
 (function () {
     var status = document.getElementById("status");
@@ -61,6 +61,9 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
         ctx.stroke();
         ctx.strokeStyle = "#ffca28";
         ctx.beginPath();
+        ctx.ellipse(150, 44, 34, 11, -0.25, 0, Math.PI * 2, false);
+        ctx.stroke();
+        ctx.beginPath();
         ctx.moveTo(18, 116);
         ctx.quadraticCurveTo(72, 72, 126, 116);
         ctx.bezierCurveTo(146, 136, 164, 136, 184, 116);
@@ -78,7 +81,7 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
             status.textContent = "FAIL: repeated getContext did not return the same context.";
             return;
         }
-        status.textContent = "Canvas path API calls completed. Check the triangle, circle, curved line, colored shapes, and cut-out; then inspect CWV.log for the beta-enable-canvas message.";
+        status.textContent = "Canvas path API calls completed. Check the triangle, circle, ellipse, curved line, colored shapes, and cut-out; then inspect CWV.log for the beta-enable-canvas message.";
     } catch (e) {
         status.textContent = "FAIL: JavaScript exception: " + String(e);
     }

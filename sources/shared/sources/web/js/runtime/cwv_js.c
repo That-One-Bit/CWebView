@@ -670,15 +670,36 @@ static duk_ret_t js_canvas_bezier_curve_to(duk_context *ctx) {
     return 0;
 }
 
+/* Normalize arc direction without repeated +/-2pi loops. Apart from being
+ * faster for large inputs, fmod() keeps hostile finite angles bounded. */
+static int js_canvas_arc_delta(double start, double end, int ccw,
+                               double *delta_out) {
+    double delta = end - start;
+    if (!isfinite(delta)) return 0;
+    if (!ccw) {
+        if (delta >= 2.0 * CWV_PI) delta = 2.0 * CWV_PI;
+        else {
+            delta = fmod(delta, 2.0 * CWV_PI);
+            if (delta < 0.0) delta += 2.0 * CWV_PI;
+        }
+    } else {
+        if (delta <= -2.0 * CWV_PI) delta = -2.0 * CWV_PI;
+        else {
+            delta = fmod(delta, 2.0 * CWV_PI);
+            if (delta > 0.0) delta -= 2.0 * CWV_PI;
+        }
+    }
+    *delta_out = delta;
+    return 1;
+}
+
 static duk_ret_t js_canvas_arc(duk_context *ctx) {
     CwvNode *n = js_canvas_node(ctx, NULL);
     double cx=duk_to_number(ctx,0), cy=duk_to_number(ctx,1), radius=duk_to_number(ctx,2);
     double start=duk_to_number(ctx,3), end=duk_to_number(ctx,4), delta;
     int ccw=duk_to_boolean(ctx,5), steps, i;
     if (!n || !isfinite(cx)||!isfinite(cy)||!isfinite(radius)||!isfinite(start)||!isfinite(end)||radius<0.0||radius>1.0e6) return 0;
-    delta=end-start;
-    if (!ccw) { while (delta < 0) delta += 2.0*CWV_PI; if (delta > 2.0*CWV_PI) delta=2.0*CWV_PI; }
-    else { while (delta > 0) delta -= 2.0*CWV_PI; if (delta < -2.0*CWV_PI) delta=-2.0*CWV_PI; }
+    if (!js_canvas_arc_delta(start, end, ccw, &delta)) return 0;
     steps=(int)ceil(fabs(delta)*radius/2.0); if (steps<8) steps=8; if (steps>128) steps=128;
     for (i=0;i<=steps;i++) {
         double a=start+delta*(double)i/steps, x=cx+cos(a)*radius, y=cy+sin(a)*radius;
@@ -686,6 +707,50 @@ static duk_ret_t js_canvas_arc(duk_context *ctx) {
             if (!n->canvas_path_has_current) (void)js_canvas_path_append(n,x,y,1);
             else (void)js_canvas_path_append(n,x,y,0);
         } else if (!js_canvas_path_append(n,x,y,0)) break;
+    }
+    return 0;
+}
+
+/* Add an elliptical arc using the same bounded line-segment path model as
+ * arc(). Rotation is applied to each sampled point before it is appended. */
+static duk_ret_t js_canvas_ellipse(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    double cx = duk_to_number(ctx, 0), cy = duk_to_number(ctx, 1);
+    double rx = duk_to_number(ctx, 2), ry = duk_to_number(ctx, 3);
+    double rotation = duk_to_number(ctx, 4);
+    double start = duk_to_number(ctx, 5), end = duk_to_number(ctx, 6);
+    double delta, cosine, sine, radius;
+    int ccw = duk_to_boolean(ctx, 7), steps, i;
+
+    if (!n || !isfinite(cx) || !isfinite(cy) || !isfinite(rx) ||
+        !isfinite(ry) || !isfinite(rotation) || !isfinite(start) ||
+        !isfinite(end) || rx < 0.0 || ry < 0.0 ||
+        rx > 1.0e6 || ry > 1.0e6) return 0;
+
+    if (!js_canvas_arc_delta(start, end, ccw, &delta)) return 0;
+
+    radius = rx > ry ? rx : ry;
+    steps = (int)ceil(fabs(delta) * radius / 2.0);
+    if (steps < 8) steps = 8;
+    if (steps > 128) steps = 128;
+    cosine = cos(rotation);
+    sine = sin(rotation);
+
+    for (i = 0; i <= steps; i++) {
+        double angle = start + delta * (double)i / (double)steps;
+        double local_x = rx * cos(angle);
+        double local_y = ry * sin(angle);
+        double x = cx + local_x * cosine - local_y * sine;
+        double y = cy + local_x * sine + local_y * cosine;
+
+        if (i == 0) {
+            if (!n->canvas_path_has_current)
+                (void)js_canvas_path_append(n, x, y, 1);
+            else
+                (void)js_canvas_path_append(n, x, y, 0);
+        } else if (!js_canvas_path_append(n, x, y, 0)) {
+            break;
+        }
     }
     return 0;
 }
@@ -918,6 +983,7 @@ static const JsFn JS_CANVAS_METHODS[] = {
     { "quadraticCurveTo", js_canvas_quadratic_curve_to },
     { "bezierCurveTo", js_canvas_bezier_curve_to },
     { "arc", js_canvas_arc },
+    { "ellipse", js_canvas_ellipse },
     { "fill", js_canvas_fill },
     { "stroke", js_canvas_stroke },
     { "fillRect", js_canvas_fill_rect },

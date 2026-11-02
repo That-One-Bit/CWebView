@@ -1,3 +1,9 @@
+## 2026-11-02 — developer-managed dependencies and Canvas ellipse support
+
+- Removed host-package, devkitPro pacman, VitaSDK bootstrap/update, port installation, optional WUHB package installation, and Wii GRRLIB clone/build flows from the platform build scripts. Build scripts now use the developer's existing toolchain; missing SDK components are reported as missing files/tools or left to compiler/linker diagnostics. Metadata prompts and optional packaging behavior remain.
+- Added Canvas 2D `ellipse()` to the shared Duktape context. It supports independent x/y radii, rotation, start/end angles, and anticlockwise direction, using the existing bounded path-flattening/rasterization pipeline. Added desktop pixel assertions for a non-circular ellipse and added it to the cross-platform hardware smoke page.
+- Canvas fixture tests pass for both manifest layouts. Platform shell syntax, shared-source, production/debug main, paths, Wii, and Wii U gates pass. Normal and ASan/UBSan Canvas fixtures pass for both manifest layouts.
+
 ## 2026-11-02 — accumulated renderer/menu fixes and validation
 
 - Reconciled `cwebview_all_fixes(1).patch` against the latest `CWV.zip` rather than forcing stale hunks. Several cursor, button-layout, and Windows cursor-refresh changes were already present in the archive; the remaining compatible changes were integrated.

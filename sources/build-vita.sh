@@ -37,8 +37,7 @@ ICON="${ICON:-}"; WALLPAPER="${WALLPAPER:-}"; START_LOGO="${START_LOGO:-}"; LIVE
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -y|--yes) AUTO_YES=1; shift ;;
-    --update-sdk) UPDATE_SDK=1; shift ;;
-    --no-sdk-install) NO_SDK_INSTALL=1; shift ;;    --icon) [[ $# -ge 2 ]] || { echo "--icon requires a path" >&2; exit 1; }; ICON="$2"; shift 2 ;;
+    --icon) [[ $# -ge 2 ]] || { echo "--icon requires a path" >&2; exit 1; }; ICON="$2"; shift 2 ;;
     --wallpaper) [[ $# -ge 2 ]] || { echo "--wallpaper requires a path" >&2; exit 1; }; WALLPAPER="$2"; shift 2 ;;
     --start-logo|--startlogo) [[ $# -ge 2 ]] || { echo "--start-logo requires a path" >&2; exit 1; }; START_LOGO="$2"; shift 2 ;;
     --livearea-template|--template) [[ $# -ge 2 ]] || { echo "--livearea-template requires a path" >&2; exit 1; }; LIVEAREA_TEMPLATE="$2"; shift 2 ;;
@@ -402,94 +401,32 @@ WALLPAPER="$ASSET_TMP_DIR/bg0.png"
 START_LOGO="$ASSET_TMP_DIR/startup.png"
 
 # ---------------------------------------------------------------------------
-# Build dependency management.  Missing host tools are installed via the
-# system package manager; a missing (or outdated, with --update-sdk)
-# VitaSDK is bootstrapped from the official vdpm installer.  Everything
-# installs into the $VITASDK chosen above - never a hardcoded codebase path.
+# Developer-managed build environment. No host packages, SDKs, or ports
+# are installed or updated by this script.
 # ---------------------------------------------------------------------------
-confirm() {  # confirm <question>; honors -y
-  [[ $AUTO_YES -eq 1 ]] && return 0
-  local reply
-  read -r -p "$1 [y/N] " reply || return 1
-  [[ "$reply" == [Yy]* ]]
+[[ -x "$VITASDK/bin/arm-vita-eabi-gcc" ]] || {
+  echo "VitaSDK compiler not found: $VITASDK/bin/arm-vita-eabi-gcc" >&2
+  echo "Set VITASDK to an existing VitaSDK installation." >&2
+  exit 1
 }
-ensure_host_tools() {
-  local missing=()
-  for t in git make cmake python3; do
-    command -v "$t" >/dev/null 2>&1 || missing+=("$t")
-  done
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "Missing host tools: ${missing[*]}"
-    if command -v apt-get >/dev/null 2>&1; then
-      confirm "Install them with apt-get now?" || { echo "Install the tools above, then re-run." >&2; exit 1; }
-      SUDO=""; [[ $EUID -ne 0 ]] && SUDO="sudo"
-      $SUDO apt-get update -y && $SUDO apt-get install -y "${missing[@]}"
-    else
-      echo "This system has no apt-get; install: ${missing[*]} manually, then re-run." >&2
-      exit 1
-    fi
-  fi
-}
-ensure_vitasdk() {
-  # --update-sdk: refresh an existing install to the latest upstream.
-  if [[ ${UPDATE_SDK:-0} -eq 1 ]]; then
-    if [[ -x "$VITASDK/bin/vdpm" ]]; then
-      echo "Updating VitaSDK ports to latest via vdpm..."
-      "$VITASDK/bin/vdpm" update && "$VITASDK/bin/vdpm" upgrade || { echo "vdpm update failed; see the messages above." >&2; exit 1; }
-      echo "VitaSDK updated at $VITASDK"
-    else
-      echo "--update-sdk: no vdpm at $VITASDK; a fresh bootstrap would refresh everything anyway." >&2
-    fi
-    return 0
-  fi
-  # Fresh install when absent.
-  if [[ -x "$VITASDK/bin/arm-vita-eabi-gcc" ]]; then return 0; fi
-  [[ ${NO_SDK_INSTALL:-0} -eq 1 ]] && { echo "VitaSDK not found at $VITASDK (--no-sdk-install given)." >&2; exit 1; }
-  echo "VitaSDK not found at $VITASDK"
-  confirm "Download and install the VitaSDK there now? (official vdpm bootstrap; needs internet, can take 10+ minutes)" || {
-    echo "Re-run with VITASDK pointing at an existing SDK, or install manually: https://vitasdk.org" >&2; exit 1; }
-  mkdir -p "$BUILD_DIR"
-  rm -r "$BUILD_DIR/vdpm" 2>/dev/null || true
-  git clone --depth=1 https://github.com/vitasdk/vdpm "$BUILD_DIR/vdpm"
-  ( cd "$BUILD_DIR/vdpm" && ./bootstrap-vitasdk.sh -p "$VITASDK" && ./install_all.sh ) || {
-    echo "vdpm bootstrap failed; see the messages above." >&2; exit 1; }
-  [[ -x "$VITASDK/bin/arm-vita-eabi-gcc" ]] || { echo "Bootstrap finished but the compiler is missing; the install did not complete." >&2; exit 1; }
-  echo "VitaSDK installed at $VITASDK"
-}
-ensure_host_tools
-ensure_vitasdk
-[[ -x "$VITASDK/bin/arm-vita-eabi-gcc" ]] || { echo "VitaSDK not found at $VITASDK" >&2; exit 1; }
 
-# CWebView links libcurl statically.  The installed VitaSDK curl archive
-# uses OpenSSL, so all three archives must be present before CMake is invoked.
-# Checking here turns the old wall of OpenSSL undefined-reference errors into
-# one actionable message.
+# CWebView links libcurl statically. Report missing VitaSDK archives without
+# invoking vdpm; developers manage SDK ports independently of this build.
 VITA_LIB_DIR="$VITASDK/arm-vita-eabi/lib"
+MISSING_LIBS=()
 for required in \
   "$VITA_LIB_DIR/libcurl.a" \
   "$VITA_LIB_DIR/libssl.a" \
   "$VITA_LIB_DIR/libcrypto.a" \
   "$VITA_LIB_DIR/libbz2.a" \
   "$VITA_LIB_DIR/libzstd.a"; do
-  [[ -f "$required" ]] || MISSING_PORTS=1
+  [[ -f "$required" ]] || MISSING_LIBS+=("$required")
 done
-if [[ ${MISSING_PORTS:-0} -eq 1 ]]; then
-  echo "Missing VitaSDK libraries under $VITA_LIB_DIR (curl/OpenSSL/bzip2/zstd ports)."
-  if [[ -x "$VITASDK/bin/vdpm" ]]; then
-    confirm "Install the missing ports with vdpm now?" || { echo "Install them manually (vdpm install curl openssl bzip2 zstd), then re-run." >&2; exit 1; }
-    "$VITASDK/bin/vdpm" install curl openssl bzip2 zstd || { echo "vdpm port install failed; see the messages above." >&2; exit 1; }
-    for required in \
-      "$VITA_LIB_DIR/libcurl.a" \
-      "$VITA_LIB_DIR/libssl.a" \
-      "$VITA_LIB_DIR/libcrypto.a" \
-      "$VITA_LIB_DIR/libbz2.a" \
-      "$VITA_LIB_DIR/libzstd.a"; do
-      [[ -f "$required" ]] || { echo "Still missing after vdpm install: $required" >&2; exit 1; }
-    done
-  else
-    echo "vdpm not found; install the ports (vdpm install curl openssl bzip2 zstd), then re-run." >&2
-    exit 1
-  fi
+if [[ ${#MISSING_LIBS[@]} -gt 0 ]]; then
+  printf 'Missing required VitaSDK libraries:\n' >&2
+  printf '  %s\n' "${MISSING_LIBS[@]}" >&2
+  echo "Install the corresponding VitaSDK ports yourself, then rebuild." >&2
+  exit 1
 fi
 
 [[ -z "$ICON" || -f "$ICON" ]] || { echo "Icon not found: $ICON" >&2; exit 1; }

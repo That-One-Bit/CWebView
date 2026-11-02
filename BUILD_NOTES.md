@@ -5,6 +5,14 @@
 >
 # Build notes
 
+## Developer-managed toolchains
+
+Platform build scripts do not install or update host packages, console SDKs,
+ports, or optional packaging tools. Configure the relevant homebrew toolchain
+and libraries before building. Missing compilers, headers, libraries, and
+packaging utilities are reported by the build checks or normal compiler/linker
+output; dependency management remains with the developer.
+
 The wrapper build is now generic rather than Piskel-specific.
 
 `sources/build-vita.sh` accepts interactive values for the application name, title

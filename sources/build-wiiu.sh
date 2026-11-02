@@ -9,7 +9,7 @@ CWV_GCC_COLOR=""; [[ $CWV_USE_COLOR -eq 1 ]] && CWV_GCC_COLOR="-fdiagnostics-col
 wiiu_err()  { cwv_err "$@"; }
 wiiu_warn() { cwv_warn "$@"; }
 wiiu_ok()   { cwv_ok "$@"; }
-# build-wiiu.sh - full Wii U build for CWebView: installs/verifies the
+# build-wiiu.sh - full Wii U build for CWebView: uses the developer-managed
 # devkitPro toolchain (wut + the wiiu SDL2 stack), then builds the shared
 # engine + wiiu platform + app loop into RPX + WUHB with the same
 # progressive "[ NN%]" output style as build-vita.sh.
@@ -34,28 +34,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-confirm() {
-  [[ $AUTO_YES -eq 1 ]] && return 0
-  local reply; read -r -p "$1 [y/N] " reply || return 1
-  [[ "$reply" == [Yy]* ]]
-}
-ensure_host_tools() {
-  local missing=()
-  for t in curl git; do
-    command -v "$t" >/dev/null 2>&1 || missing+=("$t")
-  done
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "Missing host tools: ${missing[*]}"
-    if command -v apt-get >/dev/null 2>&1; then
-      confirm "Install them with apt-get now?" || { echo "Install the tools above, then re-run." >&2; exit 1; }
-      SUDO=""; [[ $EUID -ne 0 ]] && SUDO="sudo"
-      $SUDO apt-get update -y && $SUDO apt-get install -y "${missing[@]}"
-    else
-      echo "No apt-get here; install ${missing[*]} manually, then re-run." >&2; exit 1
-    fi
-  fi
-}
-ensure_host_tools
+# Build tools and the devkitPro toolchain are developer-managed.  This
+# script never installs host packages or SDK components.
 
 # --- webapp manifest (package.json) - the build-vita.sh UX ------------
 # Defaults mirror sources/wiiu/meta.xml (the fallback template when
@@ -254,69 +234,7 @@ case "$WIIU_WEBPAGE" in
   *)     WIIU_APP0_WEBPAGE="web/$WIIU_WEBPAGE" ;;
 esac
 
-# --- toolchain: devkitPro pacman (official Wii U homebrew distribution) ---
-PAC=""
-for c in dkp-pacman /opt/devkitpro/pacman/bin/pacman; do
-  command -v "$c" >/dev/null 2>&1 && PAC="$c" && break
-done
-if [[ -z "$PAC" ]]; then
-  echo "devkitPro pacman not found."
-  confirm "Download and install the devkitPro pacman now (official installer)?" || {
-    echo "Install devkitPro first: https://devkitpro.org/wiki/Getting_Started" >&2; exit 1; }
-  TMP=$(mktemp -d)
-  # Plain `curl` (no User-Agent) sometimes gets served a small HTML
-  # bot-check page instead of the real file by these hosts, which then
-  # fails with a confusing "syntax error near unexpected token" once piped
-  # into bash. A browser-like UA avoids that, and -f makes curl itself
-  # fail on a non-2xx response; we also verify the payload actually looks
-  # like the expected file before executing/installing it.
-  UA="Mozilla/5.0 (X11; Linux x86_64) build-wiiu.sh/devkitpro-installer"
-  case "$(uname -s)" in
-    Linux)
-      curl -fsSL --retry 3 -A "$UA" -o "$TMP/dkp.sh" \
-        https://apt.devkitpro.org/install-devkitpro-pacman
-      head -c2 "$TMP/dkp.sh" | grep -qa '^#!' || {
-        echo "Download of the devkitPro installer looks wrong (not a shell script)." >&2
-        echo "First line was: $(head -n1 "$TMP/dkp.sh")" >&2
-        echo "Install manually: https://devkitpro.org/wiki/Getting_Started" >&2
-        exit 1
-      }
-      chmod +x "$TMP/dkp.sh"
-      sudo "$TMP/dkp.sh" ;;
-    Darwin)
-      # macOS has no install *script* - devkitPro ships a signed .pkg
-      # installer instead (the old brew.devkitpro.org URL this used to
-      # hit doesn't exist).
-      PKG="$TMP/devkitpro-pacman-installer.pkg"
-      curl -fsSL --retry 3 -A "$UA" -o "$PKG" \
-        https://github.com/devkitPro/pacman/releases/latest/download/devkitpro-pacman-installer.pkg
-      head -c4 "$PKG" | grep -qa '^xar!' || {
-        echo "Download of the devkitPro .pkg installer looks wrong (not a .pkg)." >&2
-        echo "Install manually: https://devkitpro.org/wiki/Getting_Started" >&2
-        exit 1
-      }
-      sudo installer -pkg "$PKG" -target / ;;
-    *) echo "Unsupported OS for the auto-installer; see https://devkitpro.org/wiki/Getting_Started" >&2; exit 1 ;;
-  esac
-  command -v dkp-pacman >/dev/null 2>&1 || { echo "dkp-pacman still not on PATH; reopen your shell and re-run." >&2; exit 1; }
-  PAC="dkp-pacman"
-fi
-
-# --- packages: toolchain + wut + SDL2 stack (installed if missing,
-#     upgraded to latest with -y on a re-run is NOT automatic: pass
-#     --update below) --- (kept simple: --needed is enough for now)
-# NOTE: the PowerPC toolchain package is just "devkitPPC" - it's shared by
-# Wii/GameCube/Wii U and has no "wiiu-" prefix (only the Wii U-specific
-# portlibs below do). "wiiu-devkitppc" is not a real package.
-if confirm "Install/verify wiiu toolchain packages (devkitPPC, wut, wiiu-sdl2, sdl2_image, sdl2_ttf)?"; then
-  "$PAC" -Sy --needed devkitPPC wut wiiu-sdl2 wiiu-sdl2_image wiiu-sdl2_ttf
-else
-  # 'n' is not fatal: skip the package sync and continue with whatever
-  # toolchain is already installed (the checks below still exit with a
-  # clear message when the compiler is genuinely absent).
-  echo "[wiiu] skipping toolchain package sync (build continues with the installed toolchain)."
-fi
-
+# --- toolchain: use the developer's existing devkitPro installation ---
 DEVKITPPC="${DEVKITPPC:-/opt/devkitpro/devkitPPC}"
 [[ -x "$DEVKITPPC/bin/powerpc-eabi-gcc" ]] || { echo "devkitPPC not found at $DEVKITPPC" >&2; exit 1; }
 
@@ -397,7 +315,7 @@ if [[ -z "$ELF2RPL" ]]; then
     command -v "$c" >/dev/null 2>&1 && ELF2RPL="$c" && break
   done
 fi
-[[ -n "$ELF2RPL" ]] || { echo "elf2rpl not found (part of wut - reinstall wiiu packages)." >&2; exit 1; }
+[[ -n "$ELF2RPL" ]] || { echo "elf2rpl not found in the configured devkitPro toolchain." >&2; exit 1; }
 
 # ---- unified progressive output -------------------------------------------
 # Same "[ NN%] Building C object: ..." style as build-vita.sh (whose
@@ -486,13 +404,13 @@ for unit in "${BUILD_UNITS[@]}"; do
     PORTLIBS_PPC="${DEVKITPRO:-/opt/devkitpro}/portlibs/ppc/lib"
     WUTLIB="${DEVKITPRO:-/opt/devkitpro}/wut/lib"
     WUTLD="${DEVKITPRO:-/opt/devkitpro}/wut/share/wut.ld"
-    [[ -f "$WUTLD" ]] || { wiiu_err "[wiiu] ERROR: wut linker script not found: $WUTLD (reinstall the wut package)."; exit 1; }
+    [[ -f "$WUTLD" ]] || { wiiu_err "[wiiu] ERROR: wut linker script not found: $WUTLD."; exit 1; }
     wiiu_portlib_dir() { # echo the prefix containing lib$1.a, or nothing
       [[ -f "$PORTLIBS_WIIU/lib$1.a" ]] && { echo "$PORTLIBS_WIIU"; return; }
       [[ -f "$PORTLIBS_PPC/lib$1.a" ]] && { echo "$PORTLIBS_PPC"; return; }
     }
     for req in freetype harfbuzz webp; do
-      [[ -n "$(wiiu_portlib_dir "$req")" ]] || { wiiu_err "[wiiu] ERROR: required portlib lib$req.a not found in $PORTLIBS_WIIU or $PORTLIBS_PPC (it comes as a dependency of the wiiu-sdl2 packages: sudo dkp-pacman -S wiiu-sdl2_ttf wiiu-sdl2_image)."; exit 1; }
+      [[ -n "$(wiiu_portlib_dir "$req")" ]] || { wiiu_err "[wiiu] ERROR: required portlib lib$req.a not found in $PORTLIBS_WIIU or $PORTLIBS_PPC (check the Wii U SDL2 portlibs in the configured devkitPro installation)."; exit 1; }
     done
     WIIU_LINK_LIBS="-lSDL2_ttf -lSDL2_image -lSDL2"
     # Static order: dependents first, dependencies after (ld resolves
@@ -502,7 +420,7 @@ for unit in "${BUILD_UNITS[@]}"; do
     done
     # WHBProc wraps ProcUI and is required for correct foreground/background
     # transitions and clean exit when launched as an Aroma/Tiramisu title.
-    [[ -f "$WUTLIB/libwhb.a" ]] || { wiiu_err "[wiiu] ERROR: libwhb.a not found in $WUTLIB (reinstall/update wut)."; exit 1; }
+    [[ -f "$WUTLIB/libwhb.a" ]] || { wiiu_err "[wiiu] ERROR: libwhb.a not found in $WUTLIB."; exit 1; }
     WIIU_LINK_LIBS="$WIIU_LINK_LIBS -lwhb -lwut -lm"
     # Link flags mirror wut's official link spec (share/wut.specs):
     #   -T wut.ld --gc-sections --emit-relocs --no-eh-frame-hdr -z nocopyreloc
@@ -689,19 +607,6 @@ if [[ -z "$WUHBTOOL" ]]; then
     fi
   done
 fi
-if [[ -z "$WUHBTOOL" ]] && [[ -n "${PAC:-}" ]]; then
-  # The dkp package that ships wuhbtool has carried different names
-  # across repo generations (wut-tools / wiiu-tools), so ask the user's
-  # own pacman repo instead of guessing: install whatever package the
-  # repo search finds.  Non-fatal on any failure.
-  wuhb_pkg="$("$PAC" -Ss wuhbtool 2>/dev/null | head -n1 | awk '{print $1}')"
-  if [[ -n "$wuhb_pkg" ]]; then
-    echo "[wiiu] wuhbtool not found: installing the dkp package that ships it ($wuhb_pkg)..."
-    "$PAC" -S --needed --noconfirm "$wuhb_pkg" >/dev/null 2>&1       || echo "[wiiu] package install failed - WUHB will be skipped (RPX unaffected)." >&2
-    WUHBTOOL="$(command -v wuhbtool || true)"
-    [[ -z "$WUHBTOOL" && -x /opt/devkitpro/tools/bin/wuhbtool ]] && WUHBTOOL=/opt/devkitpro/tools/bin/wuhbtool
-  fi
-fi
 if [[ -n "$WUHBTOOL" ]]; then
   # NO --content: web content is NEVER packaged into the WUHB (user
   # direction, 2026-09-23 (33)) - the app loads the web/ folder NEXT
@@ -717,7 +622,7 @@ if [[ -n "$WUHBTOOL" ]]; then
   fi
 else
   wiiu_warn "[wiiu] wuhbtool not found: WUHB skipped (the .rpx is the Homebrew Launcher/Cemu artifact)."
-  wiiu_warn "[wiiu]   to enable: install the dkp wuhbtool package (dkp-pacman -Ss wuhbtool) or set WUHBTOOL=/path/to/wuhbtool."
+  wiiu_warn "[wiiu]   WUHB packaging is optional; set WUHBTOOL=/path/to/wuhbtool to enable it."
 fi
 
 # --- optional Cemu SD deploy (BUG 43) ---------------------------------------
