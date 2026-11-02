@@ -1,3 +1,14 @@
+## 2026-11-02 — accumulated renderer/menu fixes and validation
+
+- Reconciled `cwebview_all_fixes(1).patch` against the latest `CWV.zip` rather than forcing stale hunks. Several cursor, button-layout, and Windows cursor-refresh changes were already present in the archive; the remaining compatible changes were integrated.
+- Improved image URL cache identity using a full-URL hash and length, cached failed image lookups per page, bounded Base64 decoder accumulator growth, added explicit unsupported-format diagnostics (GIF/WebP/ICO/AVIF/SVG/XML), and limited CSS background tiling to visible tiles with a per-element draw budget.
+- Added shared Chrome-style fallback favicons and corrected favicon discovery to parse complete `<link>` tags, whole attribute names, and `rel` tokens. Wii, Wii U, Windows and shared menu paint callbacks now report whether they actually drew a favicon.
+- Corrected percentage-sized image aspect-ratio handling. Marked the root dispatcher and shared web-optimization scripts executable so the terminal gate can run as documented.
+- Commit: `a6b9a69` (`Integrate renderer and favicon fixes`). The archive retains the Git repository and omits the top-level `assets/` and `webapp/` content as requested; platform packaging assets under `sources/` remain included.
+- Validation passed: shared-source, menu UI, image-cache, HTML/error audit, Canvas 2D, cursor, Wii, Wii U, Vita keyboard/mouse, production/debug main, paths, MIME, CWI, menu hotkeys, CWebView args, app-root, BMP, theme, TypeScript, ES editions, ES2015 portability, and terminal UX gates.
+- `check_reference.sh` still reports the known golden-reference drift around block-button sizing/positioning; the reference snapshots were not silently rewritten. The aggregate gate runner was interrupted by the environment time limit after reaching the reference check; Windows cross-build was skipped because MinGW is unavailable. No native Vita/Wii/Wii U SDK build or hardware test was performed in this environment.
+- Next work remains in the agreed order: resolve outstanding issues, finish and validate Canvas 2D, then audio, then video. WebGL remains a later separate investigation.
+
 ## 2026-10-27 — Canvas 2D portability and scroll test
 
 - Added `rect()`, `save()`, and `restore()` to the shared Canvas 2D context. `save()`/`restore()` cover the currently supported `fillStyle`, `strokeStyle`, `lineWidth`, and `globalAlpha` properties; resizing the canvas resets the state stack. Both manifest fixture layouts test filled rectangle paths, state restoration, and resize-reset behavior.

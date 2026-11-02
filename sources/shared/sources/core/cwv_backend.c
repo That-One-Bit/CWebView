@@ -638,7 +638,7 @@ static int base64_decode(const char *src, size_t len,
         if (c == '=' || c == '\n' || c == '\r' || c == ' ' || c == '\t') continue;
         v = tab[c];
         if (v < 0) return -1;
-        acc = (acc << 6) | v;
+        acc = ((acc << 6) | v) & 0xFFFFF;   /* keep only the pending bits (was unbounded: signed overflow) */
         bits += 6;
         if (bits >= 8) {
             bits -= 8;
@@ -672,17 +672,73 @@ static int data_url_decode(const char *url, unsigned char **data, size_t *size) 
     return 0;
 }
 
+/* Names a well-known format the decoders do NOT handle, so the console says
+ * "unsupported GIF" instead of the misleading "decode/upload failed (GPU
+ * memory full?)".  Returns NULL when the bytes are not recognised. */
+static const char *image_unsupported_format(const unsigned char *d, size_t n) {
+    if (n >= 6 && (!memcmp(d, "GIF87a", 6) || !memcmp(d, "GIF89a", 6))) return "GIF";
+    if (n >= 12 && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WEBP", 4)) return "WebP";
+    if (n >= 4 && d[0] == 0 && d[1] == 0 && d[2] == 1 && d[3] == 0) return "ICO";
+    if (n >= 12 && !memcmp(d + 4, "ftyp", 4) &&
+        (!memcmp(d + 8, "avif", 4) || !memcmp(d + 8, "avis", 4))) return "AVIF";
+    if (n >= 5) {
+        size_t i = 0;
+        while (i < n && i < 64 && (d[i] == ' ' || d[i] == '\n' || d[i] == '\r' || d[i] == '\t')) i++;
+        if (i + 4 <= n && (!memcmp(d + i, "<svg", 4) || !memcmp(d + i, "<?xm", 4)))
+            return "SVG/XML";
+    }
+    return NULL;
+}
+
+static unsigned long long image_url_hash(const char *url, size_t *len) {
+    unsigned long long h = 1469598103934665603ULL;
+    const unsigned char *p = (const unsigned char *)url;
+    while (*p) { h = (h ^ *p++) * 1099511628211ULL; }
+    *len = (size_t)((const char *)p - url);
+    return h;
+}
+
+static void *load_image_decode(CwvRenderer *r, const char *url);
+
 void *load_image(CwvRenderer *r, const char *url) {
     /* The renderer owns the decoded textures (see CwvRenderer.img_cache):
        a repeated URL within the page returns the SAME texture instead of
        re-decoding and re-uploading it (img_demo.html loads pixel.png six
        times -> one GPU texture), and every entry is freed as a group when
-       the page is left (backend_load) or the backend shuts down. */
+       the page is left (backend_load) or the backend shuts down.
+       The key is a 64-bit hash of the FULL url plus its length: the stored
+       url[] is only 192 bytes, so the old strcmp never matched any longer
+       URL (every data: URI, many CDN URLs) and each repeat re-decoded and
+       re-uploaded the image until the 24-slot table ran out.  FAILURES are
+       cached too (tex == NULL): a broken image repeated N times used to
+       cost N network fetches / file reads and N diagnostics. */
+    size_t ulen;
+    unsigned long long uh;
+    void *t;
     if (!r || !url) return NULL;
+    uh = image_url_hash(url, &ulen);
     for (int i = 0; i < r->img_cache_count; i++)
-        if (strcmp(r->img_cache[i].url, url) == 0)
+        if (r->img_cache[i].hash == uh && r->img_cache[i].len == ulen &&
+            strncmp(r->img_cache[i].url, url, sizeof(r->img_cache[i].url) - 1) == 0)
             return r->img_cache[i].tex;
+    t = load_image_decode(r, url);
+    if (r->img_cache_count < CWV_IMG_CACHE) {
+        int slot = r->img_cache_count++;
+        snprintf(r->img_cache[slot].url, sizeof(r->img_cache[slot].url), "%s", url);
+        r->img_cache[slot].hash = uh;
+        r->img_cache[slot].len = ulen;
+        r->img_cache[slot].tex = t;
+    } else if (t) {
+        /* table full: refuse rather than evict (see below) */
+        img_diag(r, url, "over the per-page unique-image limit", NULL, 0);
+        cwv_tex_free(t);
+        return NULL;
+    }
+    return t;
+}
 
+/* Fetch + decode one image; the caller owns the cache.  NULL on failure. */
+static void *load_image_decode(CwvRenderer *r, const char *url) {
     unsigned char *data = NULL;
     size_t size = 0;
     /* Inline data: URLs (canvas toDataURL, hand-inlined icons) decode
@@ -793,28 +849,20 @@ void *load_image(CwvRenderer *r, const char *url) {
         img_diag(r, url, "over the 4096px GPU texture limit", data, size);
     }
     if (!t) {
+        const char *unsup = raw_fmt ? NULL : image_unsupported_format(data, size);
+        if (unsup) {
+            char why[160];
+            snprintf(why, sizeof(why), "unsupported image format (%s) - use PNG, JPEG, BMP or CWI", unsup);
+            img_diag(r, url, why, data, size);
+        } else
         img_diag(r, url, "decode/upload failed (bad data, or GPU memory full)",
                  data, size);
         free(data);
         return NULL;   /* not cached: a retry (reload) gets a fresh decode */
     }
     free(data);
-    /* Cache the decoded texture under the renderer's ownership.  The table
-       holds 24 unique images per page - far beyond any authored page here -
-       and a FULL table simply refuses the new decode (broken placeholder,
-       img_diag logs it) instead of evicting: an evicted entry could still
-       be referenced by an earlier <img> node, and freeing it would leave
-       that node drawing through a dangling texture pointer.  Refusing is
-       visible-but-safe; eviction after a page keeps GPU memory bounded
-       either way. */
-    if (r->img_cache_count >= CWV_IMG_CACHE) {
-        img_diag(r, url, "over the per-page unique-image limit", NULL, 0);
-        cwv_tex_free(t);
-        return NULL;
-    }
-    int slot = r->img_cache_count++;
-    snprintf(r->img_cache[slot].url, sizeof(r->img_cache[slot].url), "%s", url);
-    r->img_cache[slot].tex = t;
+    /* Stored (and freed) by load_image()'s cache, never evicted: an evicted
+       entry could still be referenced by an earlier <img> node. */
     return t;
 }
 
@@ -2571,36 +2619,64 @@ static void draw_node(CwvRenderer *r, CwvNode *n) {
                                            : n->bg_pos_x * z);
                 ty = oy + (n->bg_pos_y_pct ? (oh - th) * n->bg_pos_y / 100.0f
                                            : n->bg_pos_y * z);
-                /* Repetition is bounded by the clipped element, preventing
-                   malformed CSS or tiny images from causing unbounded loops. */
-                for (ry = 0; ry < 4096; ry++) {
-                    float tile_y = ty + (n->bg_repeat == 1 || n->bg_repeat == 2 ? 0.0f : ry * th);
-                    float iy0, iy1;
-                    if (n->bg_repeat == 1 || n->bg_repeat == 2) {
-                        if (ry > 0) break;
-                    }
-                    if (tile_y >= cy + ch || tile_y + th <= cy) {
-                        if (tile_y >= cy + ch) break;
-                        continue;
-                    }
-                    iy0 = tile_y > cy ? tile_y : cy;
-                    iy1 = tile_y + th < cy + ch ? tile_y + th : cy + ch;
-                    for (rx = 0; rx < 4096; rx++) {
-                        float tile_x = tx + (n->bg_repeat == 1 || n->bg_repeat == 3 ? 0.0f : rx * tw);
-                        float ix0, ix1;
-                        if (n->bg_repeat == 1 || n->bg_repeat == 3) {
-                            if (rx > 0) break;
+                /* Tiling.  Only the tiles that can be SEEN are visited: the
+                   range is the element's clip rect intersected with the
+                   window, converted to tile indices (negative indices too -
+                   CSS repeats backwards from the origin, so a centered
+                   background-position tiles to the left/top as well; the old
+                   loops started at index 0 and left that area empty, and
+                   walked every off-screen tile of a tall page on each
+                   frame).  A draw budget keeps a 1px tile over a full window
+                   from issuing ~500k draw calls per frame. */
+                {
+                    float vx0 = cx > 0.0f ? cx : 0.0f;
+                    float vy0 = cy > 0.0f ? cy : 0.0f;
+                    float vx1 = cx + cw < (float)r->width  ? cx + cw : (float)r->width;
+                    float vy1 = cy + ch < (float)r->height ? cy + ch : (float)r->height;
+                    int rep_x = !(n->bg_repeat == 1 || n->bg_repeat == 3);
+                    int rep_y = !(n->bg_repeat == 1 || n->bg_repeat == 2);
+                    int rx0 = 0, rx1 = 0, ry0 = 0, ry1 = 0;
+                    int budget = 20000;
+                    if (vx1 > vx0 && vy1 > vy0 && tw > 0.01f && th > 0.01f) {
+                        if (rep_x) {
+                            float a = (vx0 - tx) / tw, b = (vx1 - tx) / tw;
+                            if (a < -1e6f) a = -1e6f;
+                            if (a > 1e6f) a = 1e6f;
+                            if (b < -1e6f) b = -1e6f;
+                            if (b > 1e6f) b = 1e6f;
+                            rx0 = (int)a; if ((float)rx0 > a) rx0--;
+                            rx1 = (int)b; if ((float)rx1 < b) rx1++;
+                            rx1--;
+                            if (rx1 - rx0 > 4096) rx1 = rx0 + 4096;
                         }
-                        if (tile_x >= cx + cw || tile_x + tw <= cx) {
-                            if (tile_x >= cx + cw) break;
-                            continue;
+                        if (rep_y) {
+                            float a = (vy0 - ty) / th, b = (vy1 - ty) / th;
+                            if (a < -1e6f) a = -1e6f;
+                            if (a > 1e6f) a = 1e6f;
+                            if (b < -1e6f) b = -1e6f;
+                            if (b > 1e6f) b = 1e6f;
+                            ry0 = (int)a; if ((float)ry0 > a) ry0--;
+                            ry1 = (int)b; if ((float)ry1 < b) ry1++;
+                            ry1--;
+                            if (ry1 - ry0 > 4096) ry1 = ry0 + 4096;
                         }
-                        ix0 = tile_x > cx ? tile_x : cx;
-                        ix1 = tile_x + tw < cx + cw ? tile_x + tw : cx + cw;
-                        cwv_draw_texture_part_scale(n->bg_image, ix0, iy0,
-                            (ix0 - tile_x) / scale_x, (iy0 - tile_y) / scale_y,
-                            (ix1 - ix0) / scale_x, (iy1 - iy0) / scale_y,
-                            scale_x, scale_y);
+                        for (ry = ry0; ry <= ry1 && budget > 0; ry++) {
+                            float tile_y = ty + (float)ry * th;
+                            float iy0 = tile_y > cy ? tile_y : cy;
+                            float iy1 = tile_y + th < cy + ch ? tile_y + th : cy + ch;
+                            if (iy1 <= iy0) continue;
+                            for (rx = rx0; rx <= rx1 && budget > 0; rx++) {
+                                float tile_x = tx + (float)rx * tw;
+                                float ix0 = tile_x > cx ? tile_x : cx;
+                                float ix1 = tile_x + tw < cx + cw ? tile_x + tw : cx + cw;
+                                if (ix1 <= ix0) continue;
+                                budget--;
+                                cwv_draw_texture_part_scale(n->bg_image, ix0, iy0,
+                                    (ix0 - tile_x) / scale_x, (iy0 - tile_y) / scale_y,
+                                    (ix1 - ix0) / scale_x, (iy1 - iy0) / scale_y,
+                                    scale_x, scale_y);
+                            }
+                        }
                     }
                 }
             }

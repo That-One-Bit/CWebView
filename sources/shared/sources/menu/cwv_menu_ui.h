@@ -56,8 +56,11 @@ typedef struct CwvMenuPaint {
     void *ud;
     /* Optional per-port favicon loader/drawer. URL may be local or remote;
      * the port may decline it. Cache image handles outside the shared UI. */
-    void (*favicon)(float x, float y, float w, float h,
-                    const char *url, void *ud);
+    int (*favicon)(float x, float y, float w, float h,
+                   const char *url, void *ud);   /* returns 1 when it drew an
+                                                    icon; 0 makes the shared UI
+                                                    draw Chrome's default
+                                                    "no favicon" icon */
     void (*draw_line)(float x1, float y1, float x2, float y2,
                       unsigned abgr, void *ud);
 } CwvMenuPaint;

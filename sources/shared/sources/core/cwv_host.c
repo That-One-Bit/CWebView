@@ -140,6 +140,82 @@ static void trim_copy(const char *start,size_t len,char *out,size_t cap){
     if(b-a>=cap)b=a+cap-1;
     memcpy(out,start+a,b-a); out[b-a]='\0';
 }
+/* ---- <link> helpers (favicon discovery) ------------------------------ */
+
+/* End of the tag starting at `tag` ('>' outside quotes), or NULL. */
+static const char *link_tag_end(const char *tag){
+    char q=0;
+    for(const char *p=tag;*p;p++){
+        if(q){ if(*p==q)q=0; }
+        else if(*p=='"'||*p=='\'')q=*p;
+        else if(*p=='>')return p;
+    }
+    return NULL;
+}
+/* Value of attribute `name` in the tag [tag,end), matched by whole name.
+ * Returns 1 and fills `out` when present. */
+static int link_attr(const char *tag,const char *end,const char *name,char *out,size_t cap){
+    const char *p=tag+1;
+    size_t nl=strlen(name);
+    while(p<end && !isspace((unsigned char)*p) && *p!='/')p++;   /* tag name */
+    while(p<end){
+        const char *ns; size_t len; int match;
+        while(p<end && (isspace((unsigned char)*p)||*p=='/'))p++;
+        ns=p;
+        while(p<end && !isspace((unsigned char)*p) && *p!='=' && *p!='/')p++;
+        len=(size_t)(p-ns);
+        if(len==0){ if(p<end)p++; continue; }
+        match=(len==nl);
+        for(size_t k=0;match && k<nl;k++) if(ci_char(ns[k])!=ci_char(name[k])) match=0;
+        while(p<end && isspace((unsigned char)*p))p++;
+        if(p<end && *p=='='){
+            const char *vs,*ve;
+            p++;
+            while(p<end && isspace((unsigned char)*p))p++;
+            if(p<end && (*p=='"'||*p=='\'')){
+                char q=*p++; vs=p;
+                while(p<end && *p!=q)p++;
+                ve=p; if(p<end)p++;
+            } else {
+                vs=p;
+                while(p<end && !isspace((unsigned char)*p))p++;
+                ve=p;
+            }
+            if(match){ trim_copy(vs,(size_t)(ve-vs),out,cap); return 1; }
+        } else if(match){ out[0]='\0'; return 1; }
+    }
+    return 0;
+}
+/* rel="shortcut icon" style token list: does it contain the token "icon"? */
+static int rel_has_icon_token(const char *rel){
+    const char *p=rel;
+    while(*p){
+        const char *s;
+        while(*p && isspace((unsigned char)*p))p++;
+        s=p;
+        while(*p && !isspace((unsigned char)*p))p++;
+        if((size_t)(p-s)==4 && ci_char(s[0])=='i' && ci_char(s[1])=='c' &&
+           ci_char(s[2])=='o' && ci_char(s[3])=='n') return 1;
+    }
+    return 0;
+}
+/* Formats the image decoders understand (png/jpg/bmp, or an inline data:
+ * URI).  .ico / .svg / .webp favicons fall back to the default icon. */
+static int href_is_decodable_icon(const char *href){
+    size_t n=strcspn(href,"?#"), k;
+    static const char *const ext[]={".png",".jpg",".jpeg",".bmp"};
+    if(strncmp(href,"data:",5)==0) return 1;
+    for(k=0;k<sizeof(ext)/sizeof(ext[0]);k++){
+        size_t el=strlen(ext[k]);
+        if(n>=el){
+            size_t m;
+            int same=1;
+            for(m=0;m<el;m++) if(ci_char(href[n-el+m])!=ci_char(ext[k][m])) same=0;
+            if(same) return 1;
+        }
+    }
+    return 0;
+}
 static void html_metadata_reset(CwvHost *host){
     if(!host)return;
     snprintf(host->page_title,sizeof(host->page_title),"CWebView");
@@ -186,30 +262,33 @@ static void html_metadata_parse(CwvHost *host,const char *url){
         }
     }
     {
+        /* <link rel="icon"> discovery.  Attributes are matched by WHOLE name
+         * (an href such as "relative/x.png" no longer fools the rel lookup)
+         * and rel is a space-separated token list, like the browser: any
+         * token equal to "icon" counts ("icon", "shortcut icon"), while
+         * "apple-touch-icon" / "mask-icon" do not.  When several icons are
+         * declared the first one we can actually decode (png/jpg/bmp or a
+         * data: URI) wins, else the first one. */
         const char *scan=buf;
+        char first_href[1024]={0};
         while((scan=find_ci(scan,"<link"))!=NULL){
-            const char *end=strchr(scan,'>');
+            const char *end=link_tag_end(scan);
+            char relv[128]={0}, hvv[1024]={0};
             if(!end)break;
-            const char *rel=find_ci(scan,"rel");
-            const char *href=find_ci(scan,"href");
-            if(rel && rel<end && href && href<end){
-                const char *rv=strchr(rel,'='); const char *hv=strchr(href,'=');
-                if(rv&&hv&&rv<end&&hv<end){
-                    char relv[128]={0}; char hvv[1024]={0};
-                    const char *rs=rv+1,*hs=hv+1; char q=0;
-                    while(rs<end && isspace((unsigned char)*rs))rs++;
-                    if(*rs=='"'||*rs=='\''){q=*rs++; const char *re=rs; while(re<end&&*re!=q)re++; trim_copy(rs,(size_t)(re-rs),relv,sizeof(relv));}
-                    else {const char *re=rs; while(re<end&&!isspace((unsigned char)*re))re++; trim_copy(rs,(size_t)(re-rs),relv,sizeof(relv));}
-                    while(hs<end && isspace((unsigned char)*hs))hs++;
-                    if(*hs=='"'||*hs=='\''){q=*hs++; const char *he=hs; while(he<end&&*he!=q)he++; trim_copy(hs,(size_t)(he-hs),hvv,sizeof(hvv));}
-                    else {const char *he=hs; while(he<end&&!isspace((unsigned char)*he))he++; trim_copy(hs,(size_t)(he-hs),hvv,sizeof(hvv));}
-                    if(hvv[0] && (find_ci(relv,"icon")==relv || find_ci(relv,"shortcut")==relv)){
-                        snprintf(icon_href,sizeof(icon_href),"%s",hvv); break;
-                    }
+            if(isspace((unsigned char)scan[5]) &&
+               link_attr(scan,end,"rel",relv,sizeof(relv)) &&
+               rel_has_icon_token(relv) &&
+               link_attr(scan,end,"href",hvv,sizeof(hvv)) && hvv[0]){
+                if(!first_href[0]) snprintf(first_href,sizeof(first_href),"%s",hvv);
+                if(href_is_decodable_icon(hvv)){
+                    snprintf(icon_href,sizeof(icon_href),"%s",hvv);
+                    break;
                 }
             }
             scan=end+1;
         }
+        if(!icon_href[0] && first_href[0])
+            snprintf(icon_href,sizeof(icon_href),"%s",first_href);
     }
     if(icon_href[0]){
         if(resolve_local_href(url,icon_href,host->favicon_url,sizeof(host->favicon_url))<0)host->favicon_url[0]='\0';

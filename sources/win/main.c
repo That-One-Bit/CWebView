@@ -129,7 +129,7 @@ static float menu_text_width(float z, const char *txt, void *ud)
     return s_menu_font ? (float)cwv_pgf_text_width(s_menu_font, z, txt)
                        : (float)strlen(txt) * 8.0f * z;
 }
-static void menu_favicon(float x, float y, float w, float h,
+static int menu_favicon(float x, float y, float w, float h,
                          const char *url, void *ud)
 {
     char path[1024];
@@ -142,7 +142,7 @@ static void menu_favicon(float x, float y, float w, float h,
         if (s_menu_favicon) cwv_tex_free(s_menu_favicon);
         s_menu_favicon = NULL;
         s_menu_favicon_source[0] = 0;
-        return;
+        return 0;
     }
     if (strcmp(url, s_menu_favicon_source) != 0) {
         if (s_menu_favicon) cwv_tex_free(s_menu_favicon);
@@ -153,7 +153,7 @@ static void menu_favicon(float x, float y, float w, float h,
         len = end ? (size_t)(end - (url + strlen(prefix)))
                   : strlen(url + strlen(prefix));
         pl = strlen(cwv_platform_path_root());
-        if (len + pl + 1 >= sizeof(path)) return;
+        if (len + pl + 1 >= sizeof(path)) return 0;
         memcpy(path, cwv_platform_path_root(), pl);
         memcpy(path + pl, url + strlen(prefix) - 1, len);   /* keep '/' */
         path[len + pl] = 0;
@@ -164,10 +164,13 @@ static void menu_favicon(float x, float y, float w, float h,
             s_menu_favicon = cwv_tex_load_png_file(path);
     }
     if (s_menu_favicon && cwv_tex_width(s_menu_favicon) > 0 &&
-        cwv_tex_height(s_menu_favicon) > 0)
+        cwv_tex_height(s_menu_favicon) > 0) {
         cwv_draw_texture_scale(s_menu_favicon, x, y,
             w / (float)cwv_tex_width(s_menu_favicon),
             h / (float)cwv_tex_height(s_menu_favicon));
+        return 1;
+    }
+    return 0;
 }
 /* Bresenham through the seam's rectangle primitive: the GDI surface has
  * no line API, but 1px rects compose identically on every port. */

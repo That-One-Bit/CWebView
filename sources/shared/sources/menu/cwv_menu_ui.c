@@ -12,6 +12,7 @@
  * content panel at 20/106/700/270, a 42px row rhythm, and the shared
  * footer-separator + action row at y=382/392.
  */
+#include "core/cwv_default_favicon.h"
 #include "menu/cwv_menu_ui.h"
 #include "core/cwv_project.h"
 #include "core/cwv_mime.h"
@@ -62,6 +63,35 @@ static void paint_circle(const CwvMenuUi *ui, float cx, float cy, float r,
 {
     if (ui->paint && ui->paint->fill_circle)
         ui->paint->fill_circle(cx, cy, r, color, ui->paint->ud);
+}
+
+/* Draws the port's favicon, or Chrome's default "no favicon" icon when the
+ * page has none (no <link>, missing/undecodable file, remote page) or the
+ * port has no favicon loader at all. */
+static void rect_for_default_favicon(float x, float y, float w, float h,
+                                     unsigned abgr, void *ud)
+{
+    const CwvMenuUi *ui = (const CwvMenuUi *)ud;
+    if (ui->paint && ui->paint->fill_rect)
+        ui->paint->fill_rect(x, y, w, h, abgr, ui->paint->ud);
+}
+
+static void paint_favicon_or_default(const CwvMenuUi *ui, float x, float y,
+                                     float w, float h)
+{
+    const char *favicon = ui->host ? cwv_host_favicon_url(ui->host) : "";
+    const char *page = ui->host ? cwv_host_current_url(ui->host) : "";
+    int drawn = 0;
+    if (ui->paint && ui->paint->favicon)
+        drawn = ui->paint->favicon(x, y, w, h, favicon ? favicon : "",
+                                   ui->paint->ud);
+    if (!drawn) {
+        float side = w < h ? w : h;
+        cwv_default_favicon_draw(x + (w - side) * 0.5f, y + (h - side) * 0.5f,
+                                 side, cwv_favicon_url_is_web(page),
+                                 ui->settings.dark_mode, rect_for_default_favicon,
+                                 (void *)ui);
+    }
 }
 
 static void paint_text(const CwvMenuUi *ui, float x, float y, unsigned color,
@@ -670,11 +700,8 @@ static void draw_main_menu(CwvMenuUi *ui, CwvHost *host, float x, float y)
                style_theme_color(ui, NULL, 0.25f));
     paint_rect(ui, x + 20.0f, y + 94.0f, 70.0f, 2.0f,
                style_accent_color(ui, NULL, 1));
-    if (host && ui->paint && ui->paint->favicon) {
-        const char *favicon=cwv_host_favicon_url(host);
-        ui->paint->favicon(x+24.0f,y+98.0f,62.0f,62.0f,
-                           favicon?favicon:"",ui->paint->ud);
-    }
+    if (host)
+        paint_favicon_or_default(ui, x+24.0f, y+98.0f, 62.0f, 62.0f);
     {
         const char *pt = host ? cwv_host_page_title(host) : "";
         const char *pu = host ? cwv_host_current_url(host) : "";
@@ -2654,12 +2681,9 @@ static int draw_custom_live_meta(const CwvMenuUi *ui, const VitaMenuTemplate *t,
     if (!strcmp(t->name, "page-icon")) {
         paint_rect(ui, bx, by, t->w, t->h, style_theme_color(ui, t, 0.25f));
         paint_rect(ui, bx, by, t->w, 2.0f, style_accent_color(ui, t, 1));
-        if (ui->host && ui->paint && ui->paint->favicon) {
-            const char *favicon = cwv_host_favicon_url(ui->host);
-            ui->paint->favicon(bx + 4.0f, by + 4.0f,
-                               t->w - 8.0f, t->h - 8.0f,
-                               favicon ? favicon : "", ui->paint->ud);
-        }
+        if (ui->host)
+            paint_favicon_or_default(ui, bx + 4.0f, by + 4.0f,
+                                     t->w - 8.0f, t->h - 8.0f);
         return 1;
     }
     if (!strcmp(t->name, "page-info")) {

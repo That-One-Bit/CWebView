@@ -434,8 +434,10 @@ typedef struct {
        re-parsing, backend_shutdown frees it for good. */
 #define CWV_IMG_CACHE 24
 struct {
-    char url[192];
-    void *tex;
+    char url[192];            /* display copy; truncated for long URLs */
+    unsigned long long hash;  /* FNV-1a of the FULL url: the real key, so  */
+    size_t len;               /* long/data: URLs still hit the cache       */
+    void *tex;                /* NULL = this URL already failed this page  */
 } img_cache[CWV_IMG_CACHE];
 int img_cache_count;
 

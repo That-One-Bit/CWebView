@@ -133,7 +133,7 @@ static float menu_text_width(float z, const char *t, void *ud)
         ? (float)cwv_pgf_text_width(s_menu_font, z, t)
         : (float)(t ? (int)strlen(t) : 0) * 8.0f * z;
 }
-static void menu_favicon(float x, float y, float w, float h,
+static int menu_favicon(float x, float y, float w, float h,
                          const char *url, void *ud)
 {
     /* like the Wii U: local app-root file favicons only */
@@ -148,7 +148,7 @@ static void menu_favicon(float x, float y, float w, float h,
     if (!url || strncmp(url, prefix, strlen(prefix)) != 0) {
         if (tex) { cwv_tex_free(tex); tex = NULL; }
         source[0] = 0;
-        return;
+        return 0;
     }
     if (strcmp(url, source) != 0) {
         if (tex) cwv_tex_free(tex);
@@ -169,10 +169,13 @@ static void menu_favicon(float x, float y, float w, float h,
                 tex = cwv_tex_load_jpeg_file(path);
         }
     }
-    if (tex && cwv_tex_width(tex) > 0 && cwv_tex_height(tex) > 0)
+    if (tex && cwv_tex_width(tex) > 0 && cwv_tex_height(tex) > 0) {
         cwv_draw_texture_scale(tex, x, y,
             w / (float)cwv_tex_width(tex),
             h / (float)cwv_tex_height(tex));
+        return 1;
+    }
+    return 0;
 }
 static void menu_line(float x1, float y1, float x2, float y2,
                       unsigned c, void *ud)

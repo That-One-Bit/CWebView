@@ -1179,7 +1179,11 @@ static void tag_parse_img(TagCtx *c) {
         n.w = -1.0f;
         n.h = -1.0f;
         char w[64], h[64];
-        if (find_attr(q, gt, "width", w, sizeof(w)))   n.w = (float)atof(w);
+        if (find_attr(q, gt, "width", w, sizeof(w))) {
+            /* width="50%" is a percentage of the container, not 50px */
+            if (strchr(w, '%')) { n.w_pct = (float)atof(w); }
+            else                  n.w = (float)atof(w);
+        }
         if (find_attr(q, gt, "height", h, sizeof(h))) n.h = (float)atof(h);
         char style[2048], id[64] = {0}, cls[128] = {0};
         if (find_attr(q, gt, "style", style, sizeof(style))) style_apply(&n, style);
@@ -1190,6 +1194,7 @@ static void tag_parse_img(TagCtx *c) {
            INTRINSIC (real pixel) size; with only one side given the other
            side is derived so the aspect ratio survives. */
         float tw = 0.0f, th = 0.0f;
+        int h_explicit = (n.h >= 0.0f);   /* height attr or CSS height given */
         if (n.image) {
             tw = (float)cwv_tex_width(n.image);
             th = (float)cwv_tex_height(n.image);
@@ -1221,8 +1226,13 @@ static void tag_parse_img(TagCtx *c) {
            content width, exactly like the block flow (Chrome: an
            icon at 50% fills half the column). */
         if (n.w_pct > 0.0f) {
+            /* A percentage width with no explicit height keeps the image's
+               aspect ratio (Chrome: height:auto).  Previously only the
+               width changed, so width:50% squashed/stretched the image. */
+            int h_was_auto = (h_explicit == 0);
             n.w = content_w * n.w_pct / 100.0f;
             n.w_pct = 0.0f;
+            if (h_was_auto && tw > 0.5f && th > 0.5f) n.h = n.w * th / tw;
         }
         if (n.w > content_w) {
             if (n.h > 0.0f) n.h = n.h * content_w / n.w;

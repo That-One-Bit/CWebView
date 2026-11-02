@@ -40,6 +40,7 @@
 #include "menu/native_menu_templates.h"
 #include "menu/cwmenu_api.h"
 #include "core/cwv_cursor.h"
+#include "core/cwv_default_favicon.h"   /* Chrome-style "no favicon" icon */
 #include "cwv_kbm_vita.h"   /* Bluetooth HID keyboard + mouse (SceHid) */
 #include "core/cwv_project.h"
 #include "cwv_version.h"
@@ -1365,6 +1366,15 @@ static void menu_draw_page_icon(float x,float y,float size){
         vita2d_draw_texture_scale(g_menu.page_favicon,x,y,size/(float)vita2d_texture_get_width(g_menu.page_favicon),size/(float)vita2d_texture_get_height(g_menu.page_favicon));
     }
 }
+static void menu_default_favicon_rect(float x,float y,float w,float h,unsigned abgr,void *ud){
+    (void)ud; vita2d_draw_rectangle(x,y,w,h,abgr);
+}
+/* Page has no usable favicon (no <link>, missing file, remote page): draw
+ * Chrome's default globe (web pages) / blank page (everything else). */
+static void menu_draw_default_favicon(float x,float y,float size,const char *page_url){
+    cwv_default_favicon_draw(x,y,size,cwv_favicon_url_is_web(page_url),g_menu.dark_mode,
+                             menu_default_favicon_rect,NULL);
+}
 static void menu_separator(float x,float y,float w){
     vita2d_draw_rectangle(x,y,w,1.0f,menu_theme_color(g_menu.accent,0.72f));
 }
@@ -2269,6 +2279,7 @@ static void draw_native_menu_content(vita2d_pgf *pgf,CwvHost *host, unsigned fra
         else {
             vita2d_draw_rectangle(x+20,y+94,70,70,menu_theme_color(g_menu.accent,0.25f));
             vita2d_draw_rectangle(x+20,y+94,70,2,menu_accent_color(g_menu.accent,1));
+            menu_draw_default_favicon(x+24,y+98,62.0f,host?cwv_host_current_url(host):"");
         }
         const char *pt=host?cwv_host_page_title(host):"";
         const char *pu=host?cwv_host_current_url(host):"";
