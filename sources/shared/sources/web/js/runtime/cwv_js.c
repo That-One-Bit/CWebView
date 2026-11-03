@@ -455,7 +455,7 @@ static void js_canvas_paint_bounds(CwvNode *n, int x0, int y0, int x1, int y1,
 
     /* The common opaque case avoids per-pixel floating-point compositing.
        This matters for animated canvases that repaint large solid regions. */
-    if (sa >= 1.0) {
+    if (sa >= 1.0 && !n->canvas_clip_mask) {
         for (y = y0; y < y1; y++) {
             unsigned char *p = n->canvas_pixels +
                 ((size_t)y * n->canvas_width + x0) * 4u;
@@ -469,7 +469,10 @@ static void js_canvas_paint_bounds(CwvNode *n, int x0, int y0, int x1, int y1,
         return;
     }
     for (y = y0; y < y1; y++) for (x = x0; x < x1; x++) {
-        unsigned char *p = n->canvas_pixels + ((size_t)y * n->canvas_width + x) * 4u;
+        size_t pixel_index = (size_t)y * n->canvas_width + (size_t)x;
+        unsigned char *p;
+        if (n->canvas_clip_mask && !n->canvas_clip_mask[pixel_index]) continue;
+        p = n->canvas_pixels + pixel_index * 4u;
         double da = p[3] / 255.0, oa = sa + da * (1.0 - sa);
         if (oa > 0.0) {
             p[0] = (unsigned char)((sr * sa + p[0] * da * (1.0 - sa)) / oa + 0.5);
@@ -742,8 +745,8 @@ static duk_ret_t js_canvas_rect(duk_context *ctx) {
     return 0;
 }
 
-/* Save/restore covers the drawing-state properties implemented by CWV.
- * Clipping regions and compositing modes are not implemented yet. */
+/* Save/restore covers the drawing-state properties implemented by CWV,
+ * including the immutable clipping-mask buffer. */
 static duk_ret_t js_canvas_save(duk_context *ctx) {
     duk_uarridx_t index;
     duk_push_this(ctx);
@@ -769,12 +772,16 @@ static duk_ret_t js_canvas_save(duk_context *ctx) {
     duk_get_prop_string(ctx, -3, DUK_HIDDEN_SYMBOL("canvas_transform"));
     if (duk_is_array(ctx, -1)) duk_put_prop_string(ctx, -2, "_transform");
     else duk_pop(ctx);
+    duk_get_prop_string(ctx, -3, DUK_HIDDEN_SYMBOL("canvas_clip_mask"));
+    if (duk_is_buffer(ctx, -1)) duk_put_prop_string(ctx, -2, "_clipMask");
+    else duk_pop(ctx);
     duk_put_prop_index(ctx, -2, index);
     duk_pop_2(ctx);
     return 0;
 }
 
 static duk_ret_t js_canvas_restore(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
     duk_uarridx_t index;
     duk_push_this(ctx);
     duk_get_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("canvas_state_stack"));
@@ -795,9 +802,26 @@ static duk_ret_t js_canvas_restore(duk_context *ctx) {
         duk_get_prop_string(ctx, -1, "_lineDash");
         if (duk_is_array(ctx, -1)) duk_put_prop_string(ctx, -4, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
         else duk_pop(ctx);
+        duk_get_prop_string(ctx, -1, "_clipMask");
+        if (duk_is_buffer(ctx, -1)) {
+            duk_size_t mask_size = 0;
+            unsigned char *mask = (unsigned char *)duk_get_buffer_data(ctx, -1, &mask_size);
+            duk_put_prop_string(ctx, -4, DUK_HIDDEN_SYMBOL("canvas_clip_mask"));
+            if (n && mask_size == (duk_size_t)n->canvas_width * (duk_size_t)n->canvas_height)
+                n->canvas_clip_mask = mask;
+            else if (n) n->canvas_clip_mask = NULL;
+        } else {
+            duk_pop(ctx);
+            duk_push_null(ctx);
+            duk_put_prop_string(ctx, -4, DUK_HIDDEN_SYMBOL("canvas_clip_mask"));
+            if (n) n->canvas_clip_mask = NULL;
+        }
     }
     duk_pop(ctx);
     duk_del_prop_index(ctx, -1, index);
+    /* Deleting an array slot alone leaves length unchanged; shrink it so
+       the next nested restore reaches the previous saved state. */
+    duk_set_length(ctx, -1, index);
     duk_pop_2(ctx);
     return 0;
 }
@@ -1212,6 +1236,105 @@ static int js_canvas_compare_double(const void *a, const void *b) {
     return da < db ? -1 : da > db ? 1 : 0;
 }
 
+typedef struct {
+    double x;
+    int winding;
+} CwvCanvasCrossing;
+
+static int js_canvas_compare_crossing(const void *a, const void *b) {
+    const CwvCanvasCrossing *ca = (const CwvCanvasCrossing *)a;
+    const CwvCanvasCrossing *cb = (const CwvCanvasCrossing *)b;
+    return ca->x < cb->x ? -1 : ca->x > cb->x ? 1 : 0;
+}
+
+/* Build a new clip mask from the current path and intersect it with the
+ * previous clip. The mask is immutable after creation so save()/restore()
+ * can retain buffer references instead of copying up to 768 KiB per save. */
+static duk_ret_t js_canvas_clip(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    CwvCanvasCrossing crossings[CWV_CANVAS_PATH_MAX];
+    const char *rule = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "nonzero";
+    int even_odd = rule && strcmp(rule, "evenodd") == 0;
+    int min_y, max_y, y, i;
+    size_t mask_size;
+    duk_size_t buffer_size = 0;
+    unsigned char *mask;
+    if (!n) return 0;
+    mask_size = (size_t)n->canvas_width * (size_t)n->canvas_height;
+    duk_push_fixed_buffer(ctx, (duk_size_t)mask_size);
+    mask = (unsigned char *)duk_get_buffer_data(ctx, -1, &buffer_size);
+    if (!mask || buffer_size != (duk_size_t)mask_size) { duk_pop(ctx); return 0; }
+    memset(mask, 0, mask_size);
+    min_y = n->canvas_height;
+    max_y = 0;
+    for (i = 0; i < n->canvas_path_count; i++) {
+        double py = n->canvas_path[i].y;
+        if (py < min_y) min_y = (int)floor(py);
+        if (py > max_y) max_y = (int)ceil(py);
+    }
+    if (min_y < 0) min_y = 0;
+    if (max_y > n->canvas_height) max_y = n->canvas_height;
+    for (y = min_y; y < max_y; y++) {
+        double scan = y + 0.5, previous_x = 0.0;
+        int count = 0, winding = 0, parity = 0, have_previous = 0;
+        for (i = 0; i < n->canvas_path_count;) {
+            int end = js_canvas_path_subpath_end(n, i);
+            if (end - i >= 2) {
+                int j;
+                for (j = i; j < end; j++) {
+                    int k = (j + 1 < end) ? j + 1 : i;
+                    double x1 = n->canvas_path[j].x, y1 = n->canvas_path[j].y;
+                    double x2 = n->canvas_path[k].x, y2 = n->canvas_path[k].y;
+                    int direction = 0;
+                    if (y1 <= scan && y2 > scan) direction = 1;
+                    else if (y2 <= scan && y1 > scan) direction = -1;
+                    if (direction && count < CWV_CANVAS_PATH_MAX) {
+                        crossings[count].x = x1 + (scan-y1)*(x2-x1)/(y2-y1);
+                        crossings[count].winding = direction;
+                        count++;
+                    }
+                }
+            }
+            i = end;
+        }
+        if (count < 2) continue;
+        qsort(crossings, (size_t)count, sizeof(crossings[0]), js_canvas_compare_crossing);
+        i = 0;
+        while (i < count) {
+            double current_x = crossings[i].x;
+            int group_winding = 0, group_count = 0;
+            int x0, x1, x;
+            if (have_previous && (even_odd ? parity != 0 : winding != 0) && current_x > previous_x) {
+                x0 = (int)ceil(previous_x - 0.5);
+                x1 = (int)ceil(current_x - 0.5);
+                if (x0 < 0) x0 = 0;
+                if (x1 > n->canvas_width) x1 = n->canvas_width;
+                for (x = x0; x < x1; x++) {
+                    size_t at = (size_t)y * n->canvas_width + (size_t)x;
+                    if (!n->canvas_clip_mask || n->canvas_clip_mask[at]) mask[at] = 1;
+                }
+            }
+            while (i < count && fabs(crossings[i].x-current_x) < 1.0e-9) {
+                group_winding += crossings[i].winding;
+                group_count++;
+                i++;
+            }
+            if (even_odd) parity ^= (group_count & 1);
+            else winding += group_winding;
+            previous_x = current_x;
+            have_previous = 1;
+        }
+    }
+    duk_push_this(ctx);
+    duk_dup(ctx, -2);
+    duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_clip_mask"));
+    duk_pop(ctx);
+    n->canvas_clip_mask = mask;
+    n->canvas_dirty = 1;
+    duk_pop(ctx);
+    return 0;
+}
+
 static duk_ret_t js_canvas_fill(duk_context *ctx) {
     CwvNode *n=js_canvas_node(ctx,NULL); int y,i,end,min_y,max_y;
     unsigned color; double alpha;
@@ -1388,10 +1511,20 @@ static void js_canvas_clear_path(CwvNode *n) {
                 int x1 = (int)ceil(intersections[i + 1]);
                 if (x0 < 0) x0 = 0;
                 if (x1 > n->canvas_width) x1 = n->canvas_width;
-                if (x0 < x1)
-                    memset(n->canvas_pixels +
-                           ((size_t)y * n->canvas_width + (size_t)x0) * 4u,
-                           0, (size_t)(x1 - x0) * 4u);
+                if (x0 < x1) {
+                    if (!n->canvas_clip_mask) {
+                        memset(n->canvas_pixels +
+                               ((size_t)y * n->canvas_width + (size_t)x0) * 4u,
+                               0, (size_t)(x1 - x0) * 4u);
+                    } else {
+                        int x;
+                        for (x = x0; x < x1; x++) {
+                            size_t pixel_index = (size_t)y * n->canvas_width + (size_t)x;
+                            if (n->canvas_clip_mask[pixel_index])
+                                memset(n->canvas_pixels + pixel_index * 4u, 0, 4u);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1449,6 +1582,7 @@ static const JsFn JS_CANVAS_METHODS[] = {
     { "ellipse", js_canvas_ellipse },
     { "fill", js_canvas_fill },
     { "stroke", js_canvas_stroke },
+    { "clip", js_canvas_clip },
     { "setLineDash", js_canvas_set_line_dash },
     { "getLineDash", js_canvas_get_line_dash },
     { "fillRect", js_canvas_fill_rect },
@@ -1490,6 +1624,7 @@ static void js_canvas_resize(duk_context *ctx, CwvNode *n, int node_index,
      * even when the assigned number equals the current value. */
     if (n->canvas_texture) { cwv_tex_free(n->canvas_texture); n->canvas_texture = NULL; }
     free(n->canvas_pixels); n->canvas_pixels = NULL;
+    n->canvas_clip_mask = NULL;
     n->canvas_width = width; n->canvas_height = height;
     n->w = (float)width; n->h = (float)height;
     n->canvas_dirty = 1;
@@ -1502,6 +1637,7 @@ static void js_canvas_resize(duk_context *ctx, CwvNode *n, int node_index,
         duk_push_global_stash(ctx);
         duk_get_prop_string(ctx, -1, stash_key);
         if (duk_is_object(ctx, -1)) {
+            duk_del_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("canvas_clip_mask"));
             duk_push_string(ctx, "#000000");
             duk_put_prop_string(ctx, -2, "fillStyle");
             duk_push_number(ctx, 1.0);

@@ -1,9 +1,10 @@
 ## 2026-11-03 — Canvas stroke geometry and state
 
 - Added `lineCap` (`butt`, `square`, `round`), `lineJoin` (`miter`, `bevel`, `round`), and `miterLimit` to the opt-in Canvas 2D context. Stroke geometry now rasterizes cap extensions and join wedges; over-limit miters fall back to bevels. Dashed stroke segments use the selected cap style.
-- Added save/restore and canvas-resize handling for the new drawing-state properties. Expanded both manifest-layout regression fixtures with pixel assertions for butt/square/round caps and miter joins; refreshed the cross-platform smoke page and compatibility notes.
+- Added `clip()` with `nonzero` and `evenodd` fill rules. Clip masks intersect, constrain both drawing and clearing, and are retained immutably in the Duktape context so nested `save()`/`restore()` can restore clipping state without copying the bitmap. The work also fixed an existing nested-restore bug: deleting the last saved state did not shrink the JS array, so a second restore could repeatedly encounter the removed entry.
+- Expanded both manifest-layout regression fixtures with pixel assertions for caps, joins, clipping intersections, even-odd holes, clipped clearing, and nested state restoration. Updated the Canvas documentation and LIFF compatibility report.
 - Validation passed: Canvas fixtures (both manifest layouts), shared-source, production/debug main, Wii, Wii U, Vita keyboard/mouse, C99/C11 portability, LIFF structural compatibility, and cwv-args parser gates. No native console SDK package or hardware run was performed in this environment.
-- Remaining Canvas work includes clipping paths, gradients/patterns, `drawImage`, text, and pixel APIs. Continue the agreed order: finish the practical Canvas subset, then audio, then video; WebGL remains separate.
+- Remaining Canvas work includes gradients/patterns, `drawImage`, text, and pixel APIs. Continue the agreed order: finish the practical Canvas subset, then audio, then video; WebGL remains separate.
 
 ## 2026-11-02 — developer-managed dependencies and Canvas ellipse support
 

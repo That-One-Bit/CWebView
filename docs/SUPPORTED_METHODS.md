@@ -101,7 +101,7 @@ behavior and event limitations.
 
 Canvas 2D is an opt-in experimental subset (`cwv-args: beta-enable-canvas`). Dirty canvas frames reuse their existing texture where supported; resizing the canvas recreates the backing texture. The current optimization reduces per-frame allocation churn but still uploads the full backing bitmap when dirty.
 The current context supports `getContext("2d")`, `fillRect`, `strokeRect`,
-`clearRect`, `beginPath`, `moveTo`, `lineTo`, `closePath`, `rect`,
+`clearRect`, `beginPath`, `moveTo`, `lineTo`, `closePath`, `rect`, `clip`,
 `quadraticCurveTo`, `bezierCurveTo`, `arc`, `ellipse`, `save`, `restore`, `fill`,
 `stroke`, `translate`, `rotate`, `scale`, `transform`, `setTransform`,
 `resetTransform`, `getTransform`, `setLineDash`, and `getLineDash`. Properties
@@ -109,8 +109,9 @@ include `fillStyle`, `strokeStyle`, `lineWidth`, `lineCap`, `lineJoin`,
 `miterLimit`, `globalAlpha`, and `lineDashOffset`. Affine transforms are applied to path commands and all three
 rectangle methods (`fillRect`, `strokeRect`, and `clearRect`); rectangle methods
 preserve the current path. Dashed strokes and butt/square/round line caps are
-supported, along with bevel/round/miter joins and miter-limit fallback. Clipping
-paths are not yet implemented. Curves are
+supported, along with bevel/round/miter joins and miter-limit fallback. `clip()`
+supports nonzero/even-odd path masks and intersects nested clipping regions.
+Curves are
 approximated with bounded line segments. Text, gradients, patterns, image drawing,
 pixel APIs, full compositing semantics, WebGL, workers and complete browser DOM
 coverage are not supplied. See `docs/CANVAS_VITA_TEST.md` for the shared

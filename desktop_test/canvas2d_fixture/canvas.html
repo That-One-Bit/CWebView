@@ -154,12 +154,46 @@ ctx.lineJoin = "bevel";
 ctx.beginPath(); ctx.moveTo(10, 50); ctx.lineTo(14, 50); ctx.lineTo(14, 54); ctx.stroke();
 ctx.lineJoin = "round";
 ctx.beginPath(); ctx.moveTo(20, 50); ctx.lineTo(24, 50); ctx.lineTo(24, 54); ctx.stroke();
+ctx.lineJoin = "miter";
 /* save()/restore() include cap, join, and miter limit. */
 ctx.save();
 ctx.lineCap = "round"; ctx.lineJoin = "bevel"; ctx.miterLimit = 2;
 ctx.restore();
 if (ctx.lineCap !== "butt" || ctx.lineJoin !== "miter" || ctx.miterLimit !== 10)
     throw new Error("Canvas stroke state was not restored");
+
+/* Clip masks intersect, participate in save/restore, and constrain clears. */
+ctx.fillStyle = "#ffff00";
+ctx.fillRect(0, 58, 8, 6);
+ctx.save();
+ctx.beginPath(); ctx.rect(2, 58, 4, 4); ctx.clip();
+ctx.fillStyle = "#ff0000";
+ctx.fillRect(0, 58, 8, 6);
+ctx.save();
+ctx.beginPath(); ctx.rect(4, 58, 4, 4); ctx.clip();
+ctx.fillStyle = "#0000ff";
+ctx.fillRect(0, 58, 8, 6);
+ctx.restore();
+ctx.clearRect(2, 58, 2, 4);
+ctx.restore();
+/* even-odd clipping creates a transparent hole in the clip region. */
+ctx.save();
+ctx.beginPath();
+ctx.rect(8, 58, 8, 6);
+ctx.rect(10, 59, 4, 4);
+ctx.clip("evenodd");
+ctx.fillStyle = "#00ff00";
+ctx.fillRect(8, 58, 8, 6);
+ctx.restore();
+/* Same-winding nested contours remain filled under nonzero clipping. */
+ctx.save();
+ctx.beginPath();
+ctx.rect(16, 58, 8, 6);
+ctx.rect(18, 59, 4, 4);
+ctx.clip("nonzero");
+ctx.fillStyle = "#ff0000";
+ctx.fillRect(16, 58, 8, 6);
+ctx.restore();
 
 var resetCanvas = document.getElementById("resize-check");
 var resetContext = resetCanvas.getContext("2d");
@@ -168,6 +202,7 @@ resetContext.globalAlpha = 0.25;
 resetContext.lineCap = "round";
 resetContext.lineJoin = "bevel";
 resetContext.miterLimit = 3;
+resetContext.beginPath(); resetContext.rect(0, 0, 1, 1); resetContext.clip();
 resetContext.save();
 resetContext.fillStyle = "#ff0000";
 resetCanvas.width = resetCanvas.width;
@@ -178,5 +213,7 @@ if (resetCanvas.getContext("2d") !== resetContext ||
     resetContext.lineCap !== "butt" || resetContext.lineJoin !== "miter" ||
     resetContext.miterLimit !== 10)
     throw new Error("Canvas dimension assignment did not reset context state");
+resetContext.fillStyle = "#00ff00";
+resetContext.fillRect(2, 2, 1, 1);
 </script>
 </body></html>

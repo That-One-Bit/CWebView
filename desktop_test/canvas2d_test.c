@@ -26,6 +26,25 @@ int main(int argc, char **argv) {
         return 1;
     }
     {
+        int reset_index = -1;
+        for (i = 0; i < r->node_count; i++)
+            if (!strcmp(r->nodes[i].id, "resize-check")) { reset_index = i; break; }
+        if (reset_index < 0 || !r->nodes[reset_index].canvas_pixels ||
+            r->nodes[reset_index].canvas_clip_mask != NULL) {
+            puts("FAIL: canvas resize did not reset its clipping state");
+            return 1;
+        }
+        {
+            const unsigned char *reset_pixel = r->nodes[reset_index].canvas_pixels +
+                ((size_t)2 * r->nodes[reset_index].canvas_width + 2u) * 4u;
+            if (reset_pixel[1] != 255 || reset_pixel[3] != 255) {
+                printf("FAIL: drawing after resize remained clipped (%u,%u,%u,%u)\n",
+                       reset_pixel[0], reset_pixel[1], reset_pixel[2], reset_pixel[3]);
+                return 1;
+            }
+        }
+    }
+    {
         CwvNode *n = &r->nodes[found];
         const unsigned char *cleared = n->canvas_pixels;
         const unsigned char *painted = n->canvas_pixels + (size_t)3 * n->canvas_width * 4u + 3u * 4u;
@@ -182,6 +201,31 @@ int main(int argc, char **argv) {
             }
         }
         {
+            const unsigned char *clip_outside = n->canvas_pixels + ((size_t)60 * n->canvas_width + 1u) * 4u;
+            const unsigned char *clip_cleared = n->canvas_pixels + ((size_t)60 * n->canvas_width + 3u) * 4u;
+            const unsigned char *clip_nested = n->canvas_pixels + ((size_t)60 * n->canvas_width + 4u) * 4u;
+            const unsigned char *clip_edge = n->canvas_pixels + ((size_t)60 * n->canvas_width + 6u) * 4u;
+            const unsigned char *evenodd_fill = n->canvas_pixels + ((size_t)60 * n->canvas_width + 9u) * 4u;
+            const unsigned char *evenodd_hole = n->canvas_pixels + ((size_t)60 * n->canvas_width + 11u) * 4u;
+            const unsigned char *nonzero_outer = n->canvas_pixels + ((size_t)60 * n->canvas_width + 17u) * 4u;
+            const unsigned char *nonzero_inner = n->canvas_pixels + ((size_t)60 * n->canvas_width + 19u) * 4u;
+            if (clip_outside[0] != 255 || clip_outside[1] != 255 || clip_outside[2] != 0 ||
+                clip_cleared[3] != 0 || clip_nested[2] != 255 || clip_nested[3] != 255 ||
+                clip_edge[0] != 255 || clip_edge[1] != 255 || clip_edge[2] != 0 ||
+                evenodd_fill[1] != 255 || evenodd_fill[3] != 255 || evenodd_hole[3] != 0 ||
+                nonzero_outer[0] != 255 || nonzero_outer[3] != 255 ||
+                nonzero_inner[0] != 255 || nonzero_inner[3] != 255) {
+                printf("FAIL: clip mask pixels outside=%u,%u,%u,%u cleared=%u,%u,%u,%u nested=%u,%u,%u,%u edge=%u,%u,%u,%u evenodd=%u,%u,%u,%u hole=%u nonzero=%u,%u\n",
+                       clip_outside[0],clip_outside[1],clip_outside[2],clip_outside[3],
+                       clip_cleared[0],clip_cleared[1],clip_cleared[2],clip_cleared[3],
+                       clip_nested[0],clip_nested[1],clip_nested[2],clip_nested[3],
+                       clip_edge[0],clip_edge[1],clip_edge[2],clip_edge[3],
+                       evenodd_fill[0],evenodd_fill[1],evenodd_fill[2],evenodd_fill[3],evenodd_hole[3],
+                       nonzero_outer[0],nonzero_inner[0]);
+                return 1;
+            }
+        }
+        {
             const unsigned char *repeat_context_pixel = n->canvas_pixels + 4u * 4u;
             if (repeat_context_pixel[0] != 0x12 || repeat_context_pixel[1] != 0x34 ||
                 repeat_context_pixel[2] != 0x56 || repeat_context_pixel[3] != 255) {
@@ -209,7 +253,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, transformed strokeRect/clearRect, line caps/joins, alpha, canvas-bound clipping, RGBA backing store)");
+    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, transformed strokeRect/clearRect, line caps/joins, clipping paths, alpha, canvas-bound clipping, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;
 }

@@ -16,8 +16,8 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
 <p>This page tests the current experimental Canvas 2D subset. Run it on each target platform; the scroll section is intentionally below the first viewport.</p>
 <canvas id="surface" width="300" height="150"></canvas>
 <p id="status">TEST RUNNING: waiting for JavaScript...</p>
-<p>Expected image: colored rectangles, a translucent yellow block, a white cut-out, a white outlined rectangle, a purple filled triangle, cyan/yellow curved outlines, a rotated orange square, and a dashed white line.</p>
-<p>Supported here: getContext("2d"), fillStyle, strokeStyle, lineWidth, globalAlpha, lineDashOffset, lineCap, lineJoin, miterLimit, fillRect, strokeRect, clearRect, beginPath, moveTo, lineTo, closePath, rect, save, restore, fill, stroke, quadraticCurveTo, bezierCurveTo, arc, ellipse, translate, rotate, scale, transform, setTransform, resetTransform, getTransform, setLineDash, getLineDash.</p>
+<p>Expected image: colored rectangles, a translucent yellow block, a white cut-out, a white outlined rectangle, a purple filled triangle, cyan/yellow curved outlines, a rotated orange square, a dashed white line, and a small clipped green patch near the upper-right corner.</p>
+<p>Supported here: getContext("2d"), fillStyle, strokeStyle, lineWidth, globalAlpha, lineDashOffset, lineCap, lineJoin, miterLimit, fillRect, strokeRect, clearRect, beginPath, moveTo, lineTo, closePath, rect, clip, save, restore, fill, stroke, quadraticCurveTo, bezierCurveTo, arc, ellipse, translate, rotate, scale, transform, setTransform, resetTransform, getTransform, setLineDash, getLineDash.</p>
 <script>
 (function () {
     var status = document.getElementById("status");
@@ -137,11 +137,18 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
         ctx.lineJoin = "miter";
         ctx.miterLimit = 4;
         ctx.beginPath(); ctx.moveTo(152, 8); ctx.lineTo(168, 28); ctx.lineTo(184, 8); ctx.stroke();
+        /* clip() should constrain the first fill, then restore() should
+           remove that clip for the following small marker. */
+        ctx.save();
+        ctx.beginPath(); ctx.rect(280, 8, 10, 10); ctx.clip();
+        ctx.fillStyle = "#00e676"; ctx.fillRect(276, 4, 18, 18);
+        ctx.restore();
+        ctx.fillStyle = "#ff80ab"; ctx.fillRect(292, 4, 4, 4);
         if (canvas.getContext("2d") !== ctx) {
             status.textContent = "FAIL: repeated getContext did not return the same context.";
             return;
         }
-        status.textContent = "Canvas 2D smoke checks passed. Visually check the rotated square, dashed line, and line cap/join samples, then inspect CWV.log for beta-enable-canvas.";
+        status.textContent = "Canvas 2D smoke checks passed. Visually check the rotated square, dashed line, and line cap/join samples and clipped patch, then inspect CWV.log for beta-enable-canvas.";
     } catch (e) {
         status.textContent = "FAIL: JavaScript exception: " + String(e);
     }

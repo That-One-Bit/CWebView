@@ -207,6 +207,7 @@ typedef struct {
     int is_canvas;
     int canvas_width, canvas_height, canvas_dirty;
     unsigned char *canvas_pixels;
+    unsigned char *canvas_clip_mask; /* borrowed from the rooted Duktape context buffer */
     void *canvas_texture;
     CwvCanvasPathPoint *canvas_path;
     int canvas_path_count, canvas_path_capacity;
