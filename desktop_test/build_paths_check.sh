@@ -17,9 +17,11 @@ done
 for sc in sources/build-vita.sh sources/build-wii.sh sources/build-wiiu.sh sources/build-windows.sh; do
   grep -q 'cwv_build_common.sh' "$sc" && ok "$sc uses shared build helpers" || bad "$sc does not source shared build helpers"
   grep -q 'cwv_stage_cwv_args' "$sc" && ok "$sc stages cwv-args" || bad "$sc does not stage cwv-args"
+  grep -q 'cwv_manifest_args' "$sc" && ok "$sc displays cwv-args" || bad "$sc does not display cwv-args"
 done
 grep -q 'WIN_ARCHS="x86 x64 arm32 arm64"' sources/build-windows.sh && ok 'Windows defaults to all four supported architectures' || bad 'Windows architecture defaults are incomplete'
 grep -q 'WIN_TMP="$ROOT/tmp"' sources/build-windows.sh && ok 'Windows web content has a shared tmp staging directory' || bad 'Windows shared tmp staging is missing'
+grep -q 'WIN_ENTRY="web/\$WIN_WEBPAGE"' sources/build-windows.sh && ok 'Windows entry point is relative to staged web/' || bad 'Windows entry point is not rooted in staged web/'
 
 # Extensionless and app0:-style webpage paths resolve to the packaged file.
 helper_tmp="$(mktemp -d)"
@@ -32,6 +34,8 @@ resolved="$(cwv_resolve_webpage "$helper_tmp/web" 'app0:/web/index')"
 [[ "$resolved" == 'index.html' ]] && ok 'app0:/web/index resolves to index.html' || bad "app0 path resolved to $resolved"
 resolved="$(cwv_resolve_webpage "$helper_tmp/web" 'file:///app0/web/nested')"
 [[ "$resolved" == 'nested/index.html' ]] && ok 'extensionless directory resolves to nested/index.html' || bad "nested path resolved to $resolved"
+resolved="$(cwv_resolve_webpage "$helper_tmp" 'app0:/web/nested')"
+[[ "$resolved" == 'web/nested/index.html' ]] && ok 'app0 path also resolves from an app root containing web/' || bad "nested app-root path resolved to $resolved"
 physical="$(cwv_webpage_filepart 'nested/index.html?mode=1#top')"
 [[ "$physical" == 'nested/index.html' ]] && ok 'query and fragment excluded from physical path checks' || bad "physical path resolved to $physical"
 printf '{"name":"fixture"}\n' > "$helper_tmp/stage/package.json"

@@ -118,6 +118,7 @@ if [[ -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" ]] && command -v python3 >/dev/nu
   cwv_field Icon "${META_ICON:-<default webapp/wiiu/icon.png>}" 13
   cwv_field Webpage "${META_WEBPAGE:-<index.html>}" 13
   cwv_field "Webapp dir" "${META_WEBAPP_DIR:-<webapp or test_pages>}" 13
+  cwv_field "cwv-args" "$(cwv_manifest_args "$PACKAGE_JSON")" 13
   WIIU_FEATURES=""
   for key in cursor zoom scroll devtools history; do
     fval="$(json_get "$PACKAGE_JSON" "$key")"

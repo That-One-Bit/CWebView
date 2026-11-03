@@ -6,71 +6,79 @@
 # ordinary web-relative paths, and extensionless routes.
 cwv_resolve_webpage() {
   local webroot="$1" requested="$2"
-  if ! command -v python3 >/dev/null 2>&1; then
-    local path suffix candidate
-    path="${requested%%[\?#]*}"
-    suffix="${requested#"$path"}"
-    path="${path//\\//}"
-    case "$path" in
-      file:///app0/*) path="${path#file:///app0/}" ;;
-      file://app0/*)  path="${path#file://app0/}" ;;
-      app0:/*)        path="${path#app0:/}" ;;
-      app0:*)         path="${path#app0:}" ;;
-      file:///*)      path="${path#file:///}" ;;
-    esac
-    path="${path#/}"
-    [[ "$path" == web/* ]] && path="${path#web/}"
-    [[ -z "$path" || "$path" == . ]] && path=index.html
-    for candidate in "$path"; do
-      [[ -f "$webroot/$candidate" ]] && { printf '%s' "$candidate$suffix"; return 0; }
-    done
-    if [[ "${path##*/}" != *.* ]]; then
-      for candidate in "$path.html" "$path.htm" "$path/index.html" "$path/index.htm"; do
-        [[ "$candidate" == ../* || "$candidate" == */../* ]] && continue
-        [[ -f "$webroot/$candidate" ]] && { printf '%s' "$candidate$suffix"; return 0; }
-      done
-      printf '%s' "$path.html$suffix"
-    else
-      printf '%s' "$path$suffix"
-    fi
-    return 0
-  fi
+  command -v python3 >/dev/null 2>&1 || {
+    echo "cwv_resolve_webpage requires python3 to safely resolve URL-style entry points" >&2
+    return 1
+  }
   python3 - "$webroot" "$requested" <<'PY'
 import os, sys
 root, requested = sys.argv[1:3]
 value = requested.strip().replace('\\', '/')
-# Strip URL query/fragment while resolving the packaged file, then restore it.
-suffix = ''
-cut = len(value)
-for marker in ('?', '#'):
-    pos = value.find(marker)
-    if pos >= 0:
-        cut = min(cut, pos)
+cut = min((value.find(mark) for mark in ('?', '#') if value.find(mark) >= 0), default=len(value))
 base, suffix = value[:cut], value[cut:]
+was_web_rooted = False
 for prefix in ('file:///app0/', 'file://app0/', 'app0:/', 'app0:', 'file:///'):
     if base.startswith(prefix):
         base = base[len(prefix):]
         break
 base = base.lstrip('/')
 if base.startswith('web/'):
+    was_web_rooted = True
     base = base[4:]
 base = os.path.normpath(base).replace('\\', '/')
 if base in ('', '.'):
     base = 'index.html'
-root = os.path.abspath(root)
-candidates = [base]
-if not os.path.splitext(base.rsplit('/', 1)[-1])[1]:
-    candidates += [base + '.html', base + '.htm', base + '/index.html', base + '/index.htm']
+root = os.path.realpath(root)
+
+# Support both a webappDirectory that points directly at the web content
+# and one that points at an app root containing a `web/` child.
+paths = [base]
+if was_web_rooted:
+    paths.append('web/' + base)
+elif not base.startswith('web/'):
+    paths.append('web/' + base)
+candidates = []
+for path in paths:
+    candidates.append(path)
+    if not os.path.splitext(path.rsplit('/', 1)[-1])[1]:
+        candidates.extend((path + '.html', path + '.htm',
+                           path + '/index.html', path + '/index.htm'))
+seen = set()
 for candidate in candidates:
-    candidate_path = os.path.abspath(os.path.join(root, candidate))
-    if os.path.commonpath((root, candidate_path)) != root:
+    if candidate in seen:
+        continue
+    seen.add(candidate)
+    candidate_path = os.path.realpath(os.path.join(root, candidate))
+    try:
+        if os.path.commonpath((root, candidate_path)) != root:
+            continue
+    except ValueError:
         continue
     if os.path.isfile(candidate_path):
-        print(candidate + suffix)
+        print(candidate.replace('\\', '/') + suffix)
         raise SystemExit(0)
-# Keep the normalized candidate so the caller can produce a useful missing-file error.
 print(candidates[1] + suffix if len(candidates) > 1 else candidates[0] + suffix)
 PY
+}
+
+# Read the root-level runtime switch string for build previews and diagnostics.
+cwv_manifest_args() {
+  local manifest="${1:-}"
+  [[ -n "$manifest" && -f "$manifest" ]] || { printf '%s' '<none>'; return 0; }
+  if command -v python3 >/dev/null 2>&1; then
+    python3 - "$manifest" <<'PY'
+import json, sys
+try:
+    with open(sys.argv[1], encoding='utf-8') as f:
+        data = json.load(f)
+    value = data.get('cwv-args', '') if isinstance(data, dict) else ''
+    print(value.strip() if isinstance(value, str) and value.strip() else '<none>')
+except Exception:
+    print('<unreadable>')
+PY
+  else
+    printf '%s' '<python3 unavailable>'
+  fi
 }
 
 # Copy only the runtime cwv-args setting into the staged web package manifest.
@@ -96,6 +104,7 @@ for path in candidates:
         break
 if selected is None:
     # A valid existing web manifest is already sufficient; do not fabricate a key.
+    print('[cwv-args] no runtime switches configured; optional features remain disabled')
     raise SystemExit(0)
 os.makedirs(stage, exist_ok=True)
 manifest = os.path.join(stage, 'package.json')
@@ -109,6 +118,7 @@ if os.path.isfile(manifest):
     except (OSError, ValueError):
         pass
 if data.get('cwv-args') == selected:
+    print(f'[cwv-args] staged runtime switches: {selected}')
     raise SystemExit(0)
 data['cwv-args'] = selected
 fd, temp = tempfile.mkstemp(prefix='.package-', suffix='.json', dir=stage)

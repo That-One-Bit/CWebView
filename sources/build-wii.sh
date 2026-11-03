@@ -109,6 +109,7 @@ except Exception: pass' "$WII_PACKAGE_JSON" "$key")"
   cwv_field "Cursor art" "${META_CURSOR:-<assets/cursor-wii.png>}" 13
   cwv_field Webpage "${META_WEBPAGE:-<index.html>}" 13
   cwv_field "Webapp dir" "${META_WEBAPP_DIR:-$WII_WEBAPP_DIR}" 13
+  cwv_field "cwv-args" "$(cwv_manifest_args "$WII_PACKAGE_JSON")" 13
   cwv_features_tree wii "$WII_FEATURES"
   echo
 

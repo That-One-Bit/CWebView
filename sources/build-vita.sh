@@ -133,6 +133,7 @@ if [[ -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" && -t 0 ]]; then
     cwv_field "Start logo" "${META_START_LOGO:-<default>}" 19
     cwv_field "LiveArea template" "${META_LIVEAREA_TEMPLATE:-<default>}" 19
     cwv_field "Webapp directory" "${META_WEBAPP_DIR:-$WEBAPP_DIR}" 19
+    cwv_field "cwv-args" "$(cwv_manifest_args "$PACKAGE_JSON")" 19
     # Manifest "debug": true/1 enables the debug-overlay build;
     # "false"/"0" forces production.  The CLI --debug flag OVERRIDES
     # the manifest either way (user direction, 2026-10-06 (78)): an

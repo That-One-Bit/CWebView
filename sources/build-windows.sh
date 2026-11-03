@@ -68,6 +68,7 @@ if [ -n "$WIN_PACKAGE_JSON" ] && command -v python3 >/dev/null 2>&1; then
   cwv_field Description "${META_DESC:-<not set>} ${C_DIM}(informational)${C_OFF}" 13
   cwv_field Webpage "${META_WEBPAGE:-<index.html>}" 13
   cwv_field "Webapp dir" "${META_WEBAPP_DIR:-$WIN_WEBAPP_DIR}" 13
+  cwv_field "cwv-args" "$(cwv_manifest_args "$WIN_PACKAGE_JSON")" 13
   echo
 
   if [ -t 0 ] && [ "$AUTO_YES" -eq 0 ]; then
@@ -138,16 +139,27 @@ fi
 
 # The wrapper's --webapp override wins over the manifest/default directory.
 if [ -n "${CWV_WEBAPP_OVERRIDE:-}" ]; then WIN_WEBAPP_DIR="$CWV_WEBAPP_OVERRIDE"; fi
-# Resolve app0:/web/index and extensionless entry paths against the selected web root.
+if [[ ! -d "$WIN_WEBAPP_DIR" ]]; then
+  echo "webapp directory not found: $WIN_WEBAPP_DIR" >&2
+  exit 1
+fi
+# Canonicalize `.` and trailing separators before resolving the manifest URL.
+WIN_WEBAPP_DIR="$(cd "$WIN_WEBAPP_DIR" && pwd -P)"
+# Resolve app0:/web/index, file:///app0/web/index, and extensionless routes
+# against the selected source web root (including a nested web/ layout).
 WIN_WEBPAGE="$(cwv_resolve_webpage "$WIN_WEBAPP_DIR" "$WIN_WEBPAGE")"
-# entry-page define: manifest "webpage" is webapp-ROOT relative; the
-# runtime path is exe-relative ("web/<page>").  Passed to BOTH arches.
-case "$WIN_WEBPAGE" in
-  web/*) WIN_ENTRY="$WIN_WEBPAGE" ;;
-  *) WIN_ENTRY="web/$WIN_WEBPAGE" ;;
-esac
+WIN_WEBPAGE_FILE="$(cwv_webpage_filepart "$WIN_WEBPAGE")"
+# The runtime's URL root is the executable directory. Since staged content is
+# always copied into <exe-dir>/web/, prepend that directory unconditionally.
+WIN_ENTRY="web/$WIN_WEBPAGE"
 WIN_DEFS="-DCWV_WIN_WEBPAGE=\"$WIN_ENTRY\""
-[[ -f "$WIN_WEBAPP_DIR/$(cwv_webpage_filepart "$WIN_WEBPAGE")" ]] || { echo "webpage entry point not found: $WIN_WEBAPP_DIR/$WIN_WEBPAGE" >&2; exit 1; }
+if [[ ! -f "$WIN_WEBAPP_DIR/$WIN_WEBPAGE_FILE" ]]; then
+  echo "webpage entry point not found: $WIN_WEBAPP_DIR/$WIN_WEBPAGE" >&2
+  echo "  selected webapp directory: $WIN_WEBAPP_DIR" >&2
+  echo "  checked: $WIN_WEBAPP_DIR/$WIN_WEBPAGE_FILE" >&2
+  echo "  also supports app-root layouts with a nested web/ directory; set webappDirectory to that app root if needed" >&2
+  exit 1
+fi
 # (81) app version from the manifest, shown on the menu
 WIN_DEFS="$WIN_DEFS -DCWV_APP_VERSION=\"${META_VERSION:-0.0}\""
 
@@ -283,6 +295,7 @@ prepare_windows_content() {
     fi
     cwv_stage_cwv_args "$WIN_TMP_WEB" "$WIN_PACKAGE_JSON" \
         "$WIN_WEBAPP_DIR/package.json" "$(dirname "$WIN_WEBAPP_DIR")/package.json"
+    cwv_stage_webpage "$WIN_TMP_WEB" "$WIN_WEBPAGE"
     echo "prepared shared Windows content: $WIN_TMP"
 }
 
