@@ -1,9 +1,9 @@
 <!doctype html><html><body>
-<canvas id="surface" width="32" height="24"></canvas>
+<canvas id="surface" width="32" height="40"></canvas>
 <canvas id="resize-check" width="4" height="4"></canvas>
 <script>
 var surface = document.getElementById("surface");
-if (surface.width !== 32 || surface.height !== 24) throw new Error("Canvas dimensions incorrect");
+if (surface.width !== 32 || surface.height !== 40) throw new Error("Canvas dimensions incorrect");
 var ctx = surface.getContext("2d");
 if (!ctx) throw new Error("Canvas 2D context missing");
 /* Non-finite angle spans must be rejected without unbounded normalization. */
@@ -107,6 +107,28 @@ ctx.moveTo(10, 20);
 ctx.lineTo(20, 20);
 ctx.stroke();
 ctx.setLineDash([]);
+
+/* strokeRect and clearRect must use the active affine transform without
+ * modifying the caller's current path. */
+ctx.fillStyle = "#ff0000";
+ctx.fillRect(0, 26, 8, 3);
+ctx.save();
+ctx.translate(4, 0);
+ctx.clearRect(0, 26, 2, 2);
+ctx.restore();
+ctx.strokeStyle = "#00ff00";
+ctx.lineWidth = 1;
+ctx.save();
+ctx.translate(3, 0);
+ctx.strokeRect(0, 32, 2, 2);
+ctx.restore();
+ctx.beginPath();
+ctx.moveTo(10, 36);
+ctx.lineTo(14, 36);
+ctx.strokeStyle = "#ffffff";
+ctx.strokeRect(18, 32, 2, 2);
+ctx.clearRect(18, 32, 2, 2);
+ctx.stroke();
 
 var resetCanvas = document.getElementById("resize-check");
 var resetContext = resetCanvas.getContext("2d");

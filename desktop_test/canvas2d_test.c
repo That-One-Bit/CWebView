@@ -132,6 +132,37 @@ int main(int argc, char **argv) {
             }
         }
         {
+            const unsigned char *transformed_clear = n->canvas_pixels +
+                ((size_t)26 * n->canvas_width + 4u) * 4u;
+            const unsigned char *clear_control = n->canvas_pixels +
+                ((size_t)26 * n->canvas_width + 1u) * 4u;
+            const unsigned char *transformed_stroke = n->canvas_pixels +
+                ((size_t)32 * n->canvas_width + 3u) * 4u;
+            const unsigned char *preserved_path = n->canvas_pixels +
+                ((size_t)36 * n->canvas_width + 11u) * 4u;
+            if (transformed_clear[3] != 0 ||
+                clear_control[0] != 255 || clear_control[3] != 255) {
+                printf("FAIL: transformed clearRect pixels were %u,%u,%u,%u / %u,%u,%u,%u\n",
+                       transformed_clear[0], transformed_clear[1], transformed_clear[2], transformed_clear[3],
+                       clear_control[0], clear_control[1], clear_control[2], clear_control[3]);
+                return 1;
+            }
+            if (transformed_stroke[0] != 0 || transformed_stroke[1] != 255 ||
+                transformed_stroke[2] != 0 || transformed_stroke[3] != 255) {
+                printf("FAIL: transformed strokeRect pixel was %u,%u,%u,%u\n",
+                       transformed_stroke[0], transformed_stroke[1],
+                       transformed_stroke[2], transformed_stroke[3]);
+                return 1;
+            }
+            if (preserved_path[0] != 255 || preserved_path[1] != 255 ||
+                preserved_path[2] != 255 || preserved_path[3] != 255) {
+                printf("FAIL: temporary rectangle methods changed the current path (%u,%u,%u,%u)\n",
+                       preserved_path[0], preserved_path[1],
+                       preserved_path[2], preserved_path[3]);
+                return 1;
+            }
+        }
+        {
             const unsigned char *repeat_context_pixel = n->canvas_pixels + 4u * 4u;
             if (repeat_context_pixel[0] != 0x12 || repeat_context_pixel[1] != 0x34 ||
                 repeat_context_pixel[2] != 0x56 || repeat_context_pixel[3] != 255) {
@@ -159,7 +190,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, alpha, clipping, RGBA backing store)");
+    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, transformed strokeRect/clearRect, alpha, canvas-bound clipping, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;
 }

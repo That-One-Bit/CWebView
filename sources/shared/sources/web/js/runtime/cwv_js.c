@@ -646,6 +646,43 @@ static int js_canvas_path_append(duk_context *ctx, CwvNode *n, double x, double 
     return 1;
 }
 
+/* Temporary rectangle operations must preserve the actual path points as
+ * well as the path cursor.  Saving only the count would let the temporary
+ * rectangle overwrite the caller's first few points. */
+static int js_canvas_path_save(CwvNode *n, CwvCanvasPathPoint **saved_points,
+                               int *count, int *has_current,
+                               double *x, double *y,
+                               double *start_x, double *start_y) {
+    *saved_points = NULL;
+    *count = n->canvas_path_count;
+    *has_current = n->canvas_path_has_current;
+    *x = n->canvas_path_x; *y = n->canvas_path_y;
+    *start_x = n->canvas_path_start_x; *start_y = n->canvas_path_start_y;
+    if (*count > 0) {
+        *saved_points = (CwvCanvasPathPoint *)malloc(
+            (size_t)*count * sizeof(**saved_points));
+        if (!*saved_points) return 0;
+        memcpy(*saved_points, n->canvas_path,
+               (size_t)*count * sizeof(**saved_points));
+    }
+    return 1;
+}
+
+static void js_canvas_path_restore(CwvNode *n,
+                                   CwvCanvasPathPoint *saved_points,
+                                   int count, int has_current,
+                                   double x, double y,
+                                   double start_x, double start_y) {
+    if (count > 0 && saved_points)
+        memcpy(n->canvas_path, saved_points,
+               (size_t)count * sizeof(*saved_points));
+    free(saved_points);
+    n->canvas_path_count = count;
+    n->canvas_path_has_current = has_current;
+    n->canvas_path_x = x; n->canvas_path_y = y;
+    n->canvas_path_start_x = start_x; n->canvas_path_start_y = start_y;
+}
+
 static CwvNode *js_canvas_node(duk_context *ctx, CwvRenderer **renderer) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_canvas_context_index(ctx);
@@ -1099,6 +1136,7 @@ static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
     double x, y, w, h, x2, y2;
     CwvNode *n;
     int old_count, old_has;
+    CwvCanvasPathPoint *old_points = NULL;
     double old_x, old_y, old_start_x, old_start_y;
     if (!r || idx < 0 || idx >= r->node_count) return 0;
     n = &r->nodes[idx];
@@ -1121,9 +1159,9 @@ static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
         }
     }
     if(fabs(x)>1.0e9||fabs(y)>1.0e9||fabs(x2)>1.0e9||fabs(y2)>1.0e9) return 0;
-    old_count=n->canvas_path_count; old_has=n->canvas_path_has_current;
-    old_x=n->canvas_path_x; old_y=n->canvas_path_y;
-    old_start_x=n->canvas_path_start_x; old_start_y=n->canvas_path_start_y;
+    if (!js_canvas_path_save(n, &old_points, &old_count, &old_has,
+                             &old_x, &old_y, &old_start_x, &old_start_y))
+        return 0;
     /* fillRect does not modify the current path. Use a temporary closed
        subpath so the same affine transform and scan converter are reused. */
     n->canvas_path_count=0; n->canvas_path_has_current=0;
@@ -1132,90 +1170,128 @@ static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
     (void)js_canvas_path_append(ctx,n,x2,y2,0,0);
     (void)js_canvas_path_append(ctx,n,x,y2,0,0);
     (void)js_canvas_fill(ctx);
-    n->canvas_path_count=old_count; n->canvas_path_has_current=old_has;
-    n->canvas_path_x=old_x; n->canvas_path_y=old_y;
-    n->canvas_path_start_x=old_start_x; n->canvas_path_start_y=old_start_y;
+    js_canvas_path_restore(n, old_points, old_count, old_has, old_x, old_y,
+                           old_start_x, old_start_y);
     return 0;
 }
 
-/* strokeRect is intentionally axis-aligned and rasterized as four clipped
- * strips. The line width is bounded to avoid pathological work on consoles. */
+/* strokeRect and clearRect are built from a temporary transformed path.  This
+ * keeps their geometry consistent with fillRect/path operations and leaves
+ * the caller's current path untouched, as required by Canvas 2D. */
 static duk_ret_t js_canvas_stroke_rect(duk_context *ctx) {
-    CwvRenderer *r = js_get_renderer(ctx);
-    int idx = js_canvas_context_index(ctx), x0, y0, x1, y1, lw;
-    int tx0, ty0, tx1, ty1;
-    double dx, dy, dw, dh, line_width = 1.0;
-    unsigned color;
-    double alpha;
-    CwvNode *n;
-    if (!r || idx < 0 || idx >= r->node_count) return 0;
-    n = &r->nodes[idx];
-    if (!cwv_canvas_enabled() || !js_canvas_ensure(n)) return 0;
-    dx = duk_to_number(ctx, 0); dy = duk_to_number(ctx, 1);
-    dw = duk_to_number(ctx, 2); dh = duk_to_number(ctx, 3);
-    if (!isfinite(dx) || !isfinite(dy) || !isfinite(dw) || !isfinite(dh) ||
-        dw == 0.0 || dh == 0.0) return 0;
-    /* Negative width/height reverse the rectangle direction in Canvas. */
-    if (dw < 0.0) { dx += dw; dw = -dw; }
-    if (dh < 0.0) { dy += dh; dh = -dh; }
-    duk_push_this(ctx); duk_get_prop_string(ctx, -1, "lineWidth");
-    if (duk_is_number(ctx, -1)) line_width = duk_get_number(ctx, -1);
-    duk_pop_2(ctx);
-    if (!isfinite(line_width) || line_width <= 0.0) return 0;
-    if (line_width > 64.0) line_width = 64.0;
-    lw = (int)ceil(line_width);
-    if (lw < 1) lw = 1;
-    if (!js_canvas_rect_bounds(n, dx - line_width / 2.0,
-                               dy - line_width / 2.0,
-                               dw + line_width, dh + line_width,
-                               &x0, &y0, &x1, &y1)) return 0;
-    color = js_canvas_context_color(ctx, "strokeStyle");
-    alpha = js_canvas_context_alpha(ctx);
-    /* Top and bottom edges. */
-    if (js_canvas_rect_bounds(n, dx - line_width / 2.0,
-                              dy - line_width / 2.0,
-                              dw + line_width, (double)lw,
-                              &tx0, &ty0, &tx1, &ty1))
-        js_canvas_paint_bounds(n, tx0, ty0, tx1, ty1, color, alpha);
-    if (js_canvas_rect_bounds(n, dx - line_width / 2.0,
-                              dy + dh - line_width / 2.0,
-                              dw + line_width, (double)lw,
-                              &tx0, &ty0, &tx1, &ty1))
-        js_canvas_paint_bounds(n, tx0, ty0, tx1, ty1, color, alpha);
-    /* Side edges do not include the already-painted corners. */
-    if (dh > 0.0 && js_canvas_rect_bounds(n, dx - line_width / 2.0,
-                                         dy + line_width / 2.0,
-                                         (double)lw, dh - line_width,
-                                         &tx0, &ty0, &tx1, &ty1))
-        js_canvas_paint_bounds(n, tx0, ty0, tx1, ty1, color, alpha);
-    if (dh > 0.0 && js_canvas_rect_bounds(n, dx + dw - line_width / 2.0,
-                                         dy + line_width / 2.0,
-                                         (double)lw, dh - line_width,
-                                         &tx0, &ty0, &tx1, &ty1))
-        js_canvas_paint_bounds(n, tx0, ty0, tx1, ty1, color, alpha);
-    n->canvas_dirty = 1;
-    (void)x0; (void)y0; (void)x1; (void)y1;
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    int old_count, old_has;
+    CwvCanvasPathPoint *old_points = NULL;
+    double old_x, old_y, old_start_x, old_start_y;
+    double x = duk_to_number(ctx, 0), y = duk_to_number(ctx, 1);
+    double w = duk_to_number(ctx, 2), h = duk_to_number(ctx, 3);
+    double x2, y2;
+    if (!n || !isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h))
+        return 0;
+    x2 = x + w; y2 = y + h;
+    if (!isfinite(x2) || !isfinite(y2) || fabs(x) > 1.0e9 ||
+        fabs(y) > 1.0e9 || fabs(x2) > 1.0e9 || fabs(y2) > 1.0e9 ||
+        w == 0.0 || h == 0.0) return 0;
+    if (!js_canvas_path_save(n, &old_points, &old_count, &old_has,
+                             &old_x, &old_y, &old_start_x, &old_start_y))
+        return 0;
+    n->canvas_path_count = 0;
+    n->canvas_path_has_current = 0;
+    (void)js_canvas_path_append(ctx, n, x, y, 1, 0);
+    (void)js_canvas_path_append(ctx, n, x2, y, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x2, y2, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x, y2, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x, y, 0, 0);
+    (void)js_canvas_stroke(ctx);
+    js_canvas_path_restore(n, old_points, old_count, old_has, old_x, old_y,
+                           old_start_x, old_start_y);
     return 0;
+}
+
+/* Clear the even-odd interior of the current path.  The path has already
+ * been transformed when its points were recorded; unlike fill(), clearing
+ * ignores fillStyle/globalAlpha and writes transparent black. */
+static void js_canvas_clear_path(CwvNode *n) {
+    int y, i, min_y, max_y = 0;
+    double intersections[CWV_CANVAS_PATH_MAX];
+    if (!n || !n->canvas_pixels || n->canvas_path_count < 3) return;
+    min_y = n->canvas_height;
+    for (i = 0; i < n->canvas_path_count; i++) {
+        int iy0 = (int)floor(n->canvas_path[i].y);
+        int iy1 = (int)ceil(n->canvas_path[i].y);
+        if (iy0 < min_y) min_y = iy0;
+        if (iy1 > max_y) max_y = iy1;
+    }
+    if (min_y < 0) min_y = 0;
+    if (max_y > n->canvas_height) max_y = n->canvas_height;
+    for (y = min_y; y < max_y; y++) {
+        double scan = y + 0.5;
+        int count = 0;
+        for (i = 0; i < n->canvas_path_count;) {
+            int end = js_canvas_path_subpath_end(n, i);
+            if (end - i >= 3) {
+                int j;
+                for (j = i; j < end; j++) {
+                    int k = (j + 1 < end) ? j + 1 : i;
+                    double x1 = n->canvas_path[j].x;
+                    double y1 = n->canvas_path[j].y;
+                    double x2 = n->canvas_path[k].x;
+                    double y2 = n->canvas_path[k].y;
+                    if ((y1 <= scan && y2 > scan) ||
+                        (y2 <= scan && y1 > scan)) {
+                        double x = x1 + (scan - y1) * (x2 - x1) / (y2 - y1);
+                        if (count < CWV_CANVAS_PATH_MAX)
+                            intersections[count++] = x;
+                    }
+                }
+            }
+            i = end;
+        }
+        if (count >= 2) {
+            qsort(intersections, (size_t)count, sizeof(intersections[0]),
+                  js_canvas_compare_double);
+            for (i = 0; i + 1 < count; i += 2) {
+                int x0 = (int)floor(intersections[i]);
+                int x1 = (int)ceil(intersections[i + 1]);
+                if (x0 < 0) x0 = 0;
+                if (x1 > n->canvas_width) x1 = n->canvas_width;
+                if (x0 < x1)
+                    memset(n->canvas_pixels +
+                           ((size_t)y * n->canvas_width + (size_t)x0) * 4u,
+                           0, (size_t)(x1 - x0) * 4u);
+            }
+        }
+    }
+    n->canvas_dirty = 1;
 }
 
 static duk_ret_t js_canvas_clear_rect(duk_context *ctx) {
-    CwvRenderer *r = js_get_renderer(ctx);
-    int idx = js_canvas_context_index(ctx), y;
-    int x0, y0, x1, y1;
-    double dx, dy, dw, dh;
-    CwvNode *n;
-    if (!r || idx < 0 || idx >= r->node_count) return 0;
-    n = &r->nodes[idx];
-    if (!cwv_canvas_enabled() || !js_canvas_ensure(n)) return 0;
-    dx = duk_to_number(ctx, 0); dy = duk_to_number(ctx, 1);
-    dw = duk_to_number(ctx, 2); dh = duk_to_number(ctx, 3);
-    if (!js_canvas_rect_bounds(n, dx, dy, dw, dh, &x0, &y0, &x1, &y1)) return 0;
-    {
-        for (y = y0; y < y1; y++)
-            memset(n->canvas_pixels + ((size_t)y * n->canvas_width + x0) * 4u,
-                   0, (size_t)(x1 - x0) * 4u);
-    }
-    n->canvas_dirty = 1;
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    int old_count, old_has;
+    CwvCanvasPathPoint *old_points = NULL;
+    double old_x, old_y, old_start_x, old_start_y;
+    double x = duk_to_number(ctx, 0), y = duk_to_number(ctx, 1);
+    double w = duk_to_number(ctx, 2), h = duk_to_number(ctx, 3);
+    double x2, y2;
+    if (!n || !isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h))
+        return 0;
+    x2 = x + w; y2 = y + h;
+    if (!isfinite(x2) || !isfinite(y2) || fabs(x) > 1.0e9 ||
+        fabs(y) > 1.0e9 || fabs(x2) > 1.0e9 || fabs(y2) > 1.0e9 ||
+        w == 0.0 || h == 0.0) return 0;
+    if (!js_canvas_path_save(n, &old_points, &old_count, &old_has,
+                             &old_x, &old_y, &old_start_x, &old_start_y))
+        return 0;
+    n->canvas_path_count = 0;
+    n->canvas_path_has_current = 0;
+    (void)js_canvas_path_append(ctx, n, x, y, 1, 0);
+    (void)js_canvas_path_append(ctx, n, x2, y, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x2, y2, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x, y2, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x, y, 0, 0);
+    js_canvas_clear_path(n);
+    js_canvas_path_restore(n, old_points, old_count, old_has, old_x, old_y,
+                           old_start_x, old_start_y);
     return 0;
 }
 

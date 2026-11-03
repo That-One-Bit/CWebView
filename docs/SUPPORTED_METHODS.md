@@ -106,9 +106,10 @@ The current context supports `getContext("2d")`, `fillRect`, `strokeRect`,
 `stroke`, `translate`, `rotate`, `scale`, `transform`, `setTransform`,
 `resetTransform`, `getTransform`, `setLineDash`, and `getLineDash`. Properties
 include `fillStyle`, `strokeStyle`, `lineWidth`, `globalAlpha`, and
-`lineDashOffset`. Affine transforms are applied to path commands and `fillRect`;
-`strokeRect` and `clearRect` remain axis-aligned. Dashed strokes are supported,
-but line caps/joins and clipping paths are not yet implemented. Curves are
+`lineDashOffset`. Affine transforms are applied to path commands and all three
+rectangle methods (`fillRect`, `strokeRect`, and `clearRect`); rectangle methods
+preserve the current path. Dashed strokes are supported, but line caps/joins and
+clipping paths are not yet implemented. Curves are
 approximated with bounded line segments. Text, gradients, patterns, image drawing,
 pixel APIs, full compositing semantics, WebGL, workers and complete browser DOM
 coverage are not supplied. See `docs/CANVAS_VITA_TEST.md` for the shared

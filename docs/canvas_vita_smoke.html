@@ -85,6 +85,20 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
         ctx.fillStyle = "#ff8800";
         ctx.fillRect(-10, -8, 20, 16);
         ctx.restore();
+        /* Rectangle outline and clearing must follow the same transform as
+           ordinary path commands, without consuming the current path. */
+        ctx.save();
+        ctx.translate(214, 112);
+        ctx.rotate(0.2);
+        ctx.strokeStyle = "#00e5ff";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-8, -5, 16, 10);
+        ctx.fillStyle = "#e53935";
+        ctx.fillRect(236, 100, 24, 20);
+        ctx.translate(246, 110);
+        ctx.rotate(-0.15);
+        ctx.clearRect(-5, -5, 10, 10);
+        ctx.restore();
         var matrix = ctx.getTransform();
         if (!matrix || matrix.a !== 1 || matrix.d !== 1 || matrix.e !== 0 || matrix.f !== 0) {
             status.textContent = "FAIL: transform state was not restored to identity.";
