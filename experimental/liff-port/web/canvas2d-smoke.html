@@ -1,141 +1,259 @@
 <!doctype html>
 <html>
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>LIFF experimental Canvas 2D smoke test</title>
-  <style>
-    body { margin: 14px; background: #18202b; color: #f3f6fa; font: 14px sans-serif; }
-    h1 { font-size: 21px; }
-    canvas { display: block; width: 320px; height: 180px; max-width: 100%; border: 2px solid #d9e2f0; background: #fff; }
-    #status { padding: 8px; border: 1px solid #8290a3; }
-    .note { color: #c5d0df; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CWebView Canvas 2D Cross-Platform Test</title>
+<style>
+body { margin: 12px; padding: 0; background: #18202b; color: #f3f6fa; font: 14px sans-serif; }
+h1 { font-size: 22px; }
+h2 { font-size: 18px; margin-top: 24px; }
+p { line-height: 1.4; }
+canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background: #fff; }
+#surface { width: 320px; height: 220px; }
+#status, #scroll-status { padding: 8px; border: 1px solid #8290a3; overflow-wrap: anywhere; }
+.note { color: #c5d0df; }
+.pattern-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.pattern-sample { margin: 0; }
+.pattern-sample canvas { width: 64px; height: 32px; image-rendering: pixelated; }
+.pattern-sample figcaption { font-size: 12px; color: #c5d0df; }
+.hidden-source { display: none; }
+#scroll-surface { width: 280px; height: 88px; }
+</style>
 </head>
 <body>
-  <h1>Experimental Canvas 2D smoke test</h1>
-  <p>Run this page inside the isolated Lost in Firefly Forest fixture. It checks the real opt-in Canvas 2D path, not WebGL.</p>
-  <canvas id="surface" width="320" height="180"></canvas>
-  <p id="status">TEST RUNNING: waiting for JavaScript...</p>
-  <p class="note">Expected: colored blocks, an alpha panel, a filled triangle, curved outlines, a rotated orange square, and a dashed white line.</p>
-  <script>
-  (function () {
-      var canvas = document.getElementById("surface");
-      var status = document.getElementById("status");
-      var ctx;
-      try {
-          if (!canvas || typeof canvas.getContext !== "function") {
-              status.textContent = "FAIL: canvas element or getContext is missing.";
-              return;
-          }
-          ctx = canvas.getContext("2d");
-          if (!ctx) {
-              status.textContent = "FAIL: no Canvas 2D context. Check package.jsonc cwv-args: beta-enable-canvas.";
-              return;
-          }
+<h1>CWebView Canvas 2D test</h1>
+<p>This is the cross-platform Canvas 2D regression page. Run it with <code>beta-enable-canvas</code> enabled. It exercises the Canvas features added from the affine rectangle fixes through patterns and ImageData, plus the existing scrolling/redraw check. It is not a WebGL test.</p>
+<canvas id="surface" width="320" height="220"></canvas>
+<p id="status">TEST RUNNING: waiting for JavaScript...</p>
+<p class="note">Expected: transformed shapes, cap/join examples, nested clipping with a hole, gradients, bitmap text, decoded images, repeating patterns, and a small pixel-data patch.</p>
 
-          ctx.fillStyle = "#1769aa";
-          ctx.fillRect(0, 0, 320, 180);
-          ctx.fillStyle = "#e53935";
-          ctx.fillRect(14, 14, 72, 48);
-          ctx.fillStyle = "#43a047";
-          ctx.fillRect(98, 14, 72, 48);
-          ctx.globalAlpha = 0.55;
-          ctx.fillStyle = "#ffeb3b";
-          ctx.fillRect(182, 14, 72, 48);
-          ctx.globalAlpha = 1;
+<h2>CanvasPattern repetition modes</h2>
+<p>Each sample uses the same 2×2 source. Repeat modes are anchored at the canvas origin: repeat fills the panel, repeat-x fills only its first two rows, repeat-y fills only its first two columns, and no-repeat draws only the source-sized patch.</p>
+<div class="pattern-row">
+  <figure class="pattern-sample"><canvas id="pattern-repeat" width="64" height="32"></canvas><figcaption>repeat</figcaption></figure>
+  <figure class="pattern-sample"><canvas id="pattern-repeat-x" width="64" height="32"></canvas><figcaption>repeat-x</figcaption></figure>
+  <figure class="pattern-sample"><canvas id="pattern-repeat-y" width="64" height="32"></canvas><figcaption>repeat-y</figcaption></figure>
+  <figure class="pattern-sample"><canvas id="pattern-no-repeat" width="64" height="32"></canvas><figcaption>no-repeat</figcaption></figure>
+</div>
+<canvas class="hidden-source" id="pattern-source" width="2" height="2"></canvas>
+<canvas class="hidden-source" id="image-source" width="2" height="2"></canvas>
+<canvas class="hidden-source" id="resize-check" width="4" height="4"></canvas>
+<img class="hidden-source" id="canvas-image-source" alt="Canvas image source" src="data:image/bmp;base64,Qk32AAAAAAAAADYAAAAoAAAACAAAAAgAAAABABgAAAAAAMAAAAATCwAAEwsAAAAAAAAAAAAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////">
 
-          ctx.fillStyle = "#8e44ad";
-          ctx.beginPath();
-          ctx.moveTo(18, 92);
-          ctx.lineTo(68, 92);
-          ctx.lineTo(43, 138);
-          ctx.closePath();
-          ctx.fill();
+<script>
+(function () {
+    var canvas = document.getElementById("surface");
+    var status = document.getElementById("status");
+    var ctx;
+    function fail(message) { status.textContent = "FAIL: " + message; throw new Error(message); }
+    function pixel(context, x, y) { return context.getImageData(x, y, 1, 1).data; }
+    try {
+        if (!canvas || typeof canvas.getContext !== "function") fail("canvas element or getContext is missing");
+        ctx = canvas.getContext("2d");
+        if (!ctx) fail('Canvas 2D is disabled. Check web/package.jsonc (or legacy package.json) for cwv-args: beta-enable-canvas.');
+        if (canvas.getContext("2d") !== ctx) fail("repeated getContext did not return the same context");
 
-          ctx.strokeStyle = "#00d7e8";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.arc(112, 116, 22, 0, Math.PI * 2, false);
-          ctx.stroke();
-          ctx.strokeStyle = "#ffca28";
-          ctx.beginPath();
-          ctx.moveTo(150, 138);
-          ctx.quadraticCurveTo(184, 72, 218, 138);
-          ctx.stroke();
+        /* Basic fills, alpha, clearing, and a path that must survive temporary
+           strokeRect()/clearRect() paths. */
+        ctx.fillStyle = "#1769aa"; ctx.fillRect(0, 0, 320, 220);
+        ctx.fillStyle = "#e53935"; ctx.fillRect(12, 12, 46, 28);
+        ctx.fillStyle = "#43a047"; ctx.fillRect(66, 12, 46, 28);
+        ctx.globalAlpha = 0.55; ctx.fillStyle = "#ffeb3b"; ctx.fillRect(120, 12, 46, 28); ctx.globalAlpha = 1;
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(176, 12, 48, 34);
+        ctx.save(); ctx.translate(8, 0); ctx.clearRect(176, 12, 20, 20); ctx.restore();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(14, 58); ctx.lineTo(82, 58);
+        ctx.save(); ctx.translate(12, 0); ctx.strokeRect(90, 48, 22, 18); ctx.clearRect(120, 48, 8, 8); ctx.restore();
+        ctx.stroke();
+        if (pixel(ctx, 40, 58)[3] === 0) fail("strokeRect/clearRect changed the caller's current path");
 
-          ctx.save();
-          ctx.translate(270, 104);
-          ctx.rotate(0.38);
-          ctx.fillStyle = "#ff8800";
-          ctx.fillRect(-14, -14, 28, 28);
-          ctx.restore();
-          var matrix = ctx.getTransform();
-          if (!matrix || matrix.a !== 1 || matrix.d !== 1 || matrix.e !== 0 || matrix.f !== 0) {
-              status.textContent = "FAIL: save/restore did not restore the identity transform.";
-              return;
-          }
+        /* Affine transforms: all transform operations, matrix readback, and
+           save/restore to identity. */
+        ctx.save(); ctx.translate(252, 56); ctx.rotate(0.35); ctx.scale(1.2, 0.8);
+        ctx.fillStyle = "#ff8800"; ctx.fillRect(-14, -10, 28, 20);
+        ctx.strokeStyle = "#00e5ff"; ctx.lineWidth = 2; ctx.strokeRect(-18, -14, 36, 28);
+        var transformed = ctx.getTransform();
+        if (!transformed || transformed.a === 1 || transformed.e === 0) fail("affine transform matrix was not updated");
+        ctx.restore();
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.transform(1, 0, 0, 1, 0, 0); ctx.resetTransform();
+        var identity = ctx.getTransform();
+        if (!identity || identity.a !== 1 || identity.b !== 0 || identity.c !== 0 || identity.d !== 1 || identity.e !== 0 || identity.f !== 0)
+            fail("save/restore did not restore the identity transform");
 
-          ctx.setLineDash([8, 5]);
-          ctx.lineDashOffset = 1;
-          var dash = ctx.getLineDash();
-          if (!dash || dash.length !== 2 || dash[0] !== 8 || dash[1] !== 5) {
-              status.textContent = "FAIL: setLineDash/getLineDash mismatch.";
-              return;
-          }
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(14, 164);
-          ctx.lineTo(306, 164);
-          ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.lineDashOffset = 0;
+        /* Dashed strokes, copied dash getter, caps, joins, and miter limit. */
+        ctx.setLineDash([7, 4]); ctx.lineDashOffset = 2;
+        var dash = ctx.getLineDash();
+        if (!dash || dash.length !== 2 || dash[0] !== 7 || dash[1] !== 4) fail("setLineDash/getLineDash mismatch");
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(14, 78); ctx.lineTo(170, 78); ctx.stroke();
+        ctx.setLineDash([]); ctx.lineDashOffset = 0;
+        ctx.lineWidth = 5; ctx.strokeStyle = "#ff80ab";
+        ctx.lineCap = "butt"; ctx.beginPath(); ctx.moveTo(16, 94); ctx.lineTo(46, 94); ctx.stroke();
+        ctx.lineCap = "square"; ctx.beginPath(); ctx.moveTo(16, 104); ctx.lineTo(46, 104); ctx.stroke();
+        ctx.lineCap = "round"; ctx.beginPath(); ctx.moveTo(16, 114); ctx.lineTo(46, 114); ctx.stroke();
+        ctx.lineCap = "butt"; ctx.lineJoin = "miter"; ctx.miterLimit = 2;
+        ctx.beginPath(); ctx.moveTo(70, 94); ctx.lineTo(86, 114); ctx.lineTo(102, 94); ctx.stroke();
+        ctx.lineJoin = "bevel"; ctx.beginPath(); ctx.moveTo(112, 94); ctx.lineTo(128, 114); ctx.lineTo(144, 94); ctx.stroke();
+        ctx.lineJoin = "round"; ctx.beginPath(); ctx.moveTo(154, 94); ctx.lineTo(170, 114); ctx.lineTo(186, 94); ctx.stroke();
+        ctx.lineJoin = "miter"; ctx.miterLimit = 10;
 
-          if (canvas.getContext("2d") !== ctx) {
-              status.textContent = "FAIL: repeated getContext returned a different context.";
-              return;
-          }
-          status.textContent = "PASS: Canvas 2D, transforms, save/restore, and dashed strokes are active.";
-      } catch (error) {
-          status.textContent = "FAIL: JavaScript exception: " + String(error);
-      }
-  }());
-  </script>
-  <hr>
-  <h2>Scrolling and redraw</h2>
-  <p>Scroll past the spacer. The lower canvas should follow the page, remain aligned, and keep redrawing when visible.</p>
-  <div style="height:360px; padding:8px; border:2px solid #8290a3; background:#263445;">
-    <p>Intentional spacer: scroll slowly, quickly, and stop with the lower canvas partly visible.</p>
-  </div>
-  <canvas id="scroll-surface" width="280" height="88" style="width:280px;height:88px;"></canvas>
-  <p id="scroll-status">SCROLL TEST: waiting...</p>
-  <script>
-  (function () {
-      var canvas = document.getElementById("scroll-surface");
-      var status = document.getElementById("scroll-status");
-      var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
-      var tick = 0;
-      if (!ctx) {
-          status.textContent = "SCROLL TEST FAIL: Canvas 2D unavailable.";
-          return;
-      }
-      function draw() {
-          var x;
-          tick = (tick + 1) % 50;
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          ctx.fillStyle = "#17212e";
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
-          x = 8 + tick * 5;
-          ctx.fillStyle = "#00d084";
-          ctx.fillRect(x, 20, 22, 48);
-          ctx.fillStyle = "#f5c542";
-          ctx.fillRect(8, 9, canvas.width - 16, 4);
-          status.textContent = "SCROLL TEST RUNNING: redraw " + tick + "/49.";
-      }
-      draw();
-      setInterval(draw, 250);
-  }());
-  </script>
+        /* Clip intersection, even-odd hole, nested save/restore, and clipped
+           clearing. */
+        ctx.save(); ctx.beginPath(); ctx.rect(204, 86, 16, 52); ctx.clip();
+        ctx.save(); ctx.beginPath(); ctx.rect(208, 94, 8, 36); ctx.clip();
+        ctx.fillStyle = "#00e676"; ctx.fillRect(200, 82, 24, 60);
+        var nestedInside = pixel(ctx, 210, 100), nestedOutside = pixel(ctx, 206, 100);
+        if (nestedInside[1] < 200 || nestedOutside[0] !== 23 || nestedOutside[1] !== 105 || nestedOutside[2] !== 170)
+            fail("nested clip intersection failed (inside=" + nestedInside[0] + "," + nestedInside[1] + ", outside=" + nestedOutside[0] + "," + nestedOutside[1] + ")");
+        ctx.restore(); ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.rect(230, 86, 66, 52); ctx.rect(248, 100, 24, 24); ctx.clip("evenodd");
+        ctx.fillStyle = "#00e676"; ctx.fillRect(230, 86, 66, 52);
+        var clipFillPixel = pixel(ctx, 236, 110), clipHolePixel = pixel(ctx, 260, 110);
+        if (clipFillPixel[1] < 200 || clipHolePixel[0] !== 23 || clipHolePixel[1] !== 105 || clipHolePixel[2] !== 170)
+            fail("evenodd clip did not preserve its hole (fill=" + clipFillPixel[1] + ", hole=" + clipHolePixel[0] + "," + clipHolePixel[1] + ")");
+        ctx.clearRect(232, 88, 4, 4);
+        if (pixel(ctx, 233, 89)[3] !== 0) fail("clearRect was not constrained by the clip");
+        ctx.restore();
+        ctx.save(); ctx.beginPath(); ctx.rect(280, 50, 30, 30); ctx.rect(286, 56, 18, 18);
+        ctx.clip("nonzero"); ctx.fillStyle = "#00e676"; ctx.fillRect(280, 50, 30, 30);
+        if (pixel(ctx, 290, 60)[1] < 200) fail("nonzero clip did not retain its same-winding inner region");
+        ctx.restore();
+
+        /* Linear/radial gradient fills and gradient strokes. */
+        var linear = ctx.createLinearGradient(12, 148, 92, 148);
+        linear.addColorStop(0, "#ff1744"); linear.addColorStop(1, "#2979ff");
+        ctx.fillStyle = linear; ctx.fillRect(12, 144, 80, 12);
+        var radial = ctx.createRadialGradient(126, 150, 0, 126, 150, 14);
+        radial.addColorStop(0, "#ffffff"); radial.addColorStop(1, "#00bfa5");
+        ctx.fillStyle = radial; ctx.fillRect(108, 136, 36, 28);
+        ctx.strokeStyle = linear; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(154, 150); ctx.lineTo(218, 150); ctx.stroke();
+        if (pixel(ctx, 14, 149)[0] < 150 || pixel(ctx, 88, 149)[2] < 150) fail("linear gradient samples were incorrect");
+
+        /* Bitmap text and the supported text-state properties. */
+        ctx.font = "16px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+        ctx.fillStyle = "#ffffff"; ctx.fillText("Canvas 2D", 12, 170);
+        ctx.strokeStyle = "#ff80ab"; ctx.strokeText("Text", 166, 170);
+        if (ctx.measureText("Canvas 2D").width !== 144) fail("measureText returned an unexpected width");
+        ctx.save(); ctx.font = "8px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.restore();
+        if (ctx.font !== "16px sans-serif" || ctx.textAlign !== "left" || ctx.textBaseline !== "top") fail("text state was not restored");
+        ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "bevel"; ctx.miterLimit = 3;
+        ctx.lineDashOffset = 2; ctx.setLineDash([3, 2]); ctx.restore();
+        if (ctx.lineCap !== "butt" || ctx.lineJoin !== "miter" || ctx.miterLimit !== 10 ||
+            ctx.lineDashOffset !== 0 || ctx.getLineDash().length !== 0)
+            fail("save/restore did not restore stroke and dash state");
+
+        /* Canvas and HTML image sources; all three drawImage signatures. */
+        var imageCanvas = document.getElementById("image-source");
+        var imageContext = imageCanvas.getContext("2d");
+        imageContext.fillStyle = "#aa5500"; imageContext.fillRect(0, 0, 2, 2);
+        ctx.drawImage(imageCanvas, 238, 12);
+        ctx.drawImage(imageCanvas, 0, 0, 2, 2, 246, 12, 4, 4);
+        ctx.drawImage(imageCanvas, 1, 1, 1, 1, 254, 12, 4, 4);
+        var imageElement = document.getElementById("canvas-image-source");
+        if (!imageElement) fail("HTML image element lookup failed");
+        ctx.drawImage(imageElement, 266, 12, 32, 32);
+
+        /* ImageData: clamped bytes, readback, out-of-bounds transparency,
+           dirty rectangles, and putImageData bypassing transform/clip/alpha. */
+        var imageData = ctx.createImageData(2, 2);
+        imageData.data[0] = 12; imageData.data[1] = 34; imageData.data[2] = 56; imageData.data[3] = 255;
+        imageData.data[4] = 210; imageData.data[5] = 120; imageData.data[6] = 30; imageData.data[7] = 255;
+        imageData.data[8] = 70; imageData.data[9] = 80; imageData.data[10] = 90; imageData.data[11] = 255;
+        imageData.data[12] = 300; imageData.data[13] = 210; imageData.data[14] = 220; imageData.data[15] = 255;
+        if (imageData.data[12] !== 255 || imageData.data.length !== 16) fail("ImageData is not a clamped 4-byte array");
+        ctx.globalAlpha = 0.1; ctx.save(); ctx.translate(30, 0);
+        ctx.beginPath(); ctx.rect(0, 0, 1, 1); ctx.clip();
+        ctx.putImageData(imageData, 6, 190, 1, 0, 1, 2);
+        ctx.restore(); ctx.globalAlpha = 1;
+        ctx.putImageData(imageData, 10, 190);
+        var readback = ctx.getImageData(10, 190, 2, 2);
+        if (readback.width !== 2 || readback.height !== 2 || readback.data[0] !== 12 ||
+            readback.data[1] !== 34 || readback.data[4] !== 210 || readback.data[12] !== 255)
+            fail("getImageData/putImageData round trip failed");
+        if (pixel(ctx, 7, 190)[0] !== 210 || pixel(ctx, 7, 190)[3] !== 255 ||
+            ctx.getImageData(-1, -1, 1, 1).data[3] !== 0) fail("dirty ImageData write or out-of-bounds read failed");
+        var imageDataCopy = ctx.createImageData(imageData);
+        if (imageDataCopy.width !== 2 || imageDataCopy.height !== 2 || imageDataCopy.data[3] !== 0)
+            fail("createImageData(existing ImageData) failed");
+
+        /* CanvasPattern from canvas and image sources, all repetition modes. */
+        var patternSource = document.getElementById("pattern-source");
+        var patternContext = patternSource.getContext("2d");
+        patternContext.fillStyle = "#ff0000"; patternContext.fillRect(0, 0, 1, 1);
+        patternContext.fillStyle = "#00ff00"; patternContext.fillRect(1, 0, 1, 1);
+        patternContext.fillStyle = "#0000ff"; patternContext.fillRect(0, 1, 1, 1);
+        patternContext.fillStyle = "#ffffff"; patternContext.fillRect(1, 1, 1, 1);
+        var repeatCanvas = document.getElementById("pattern-repeat");
+        repeatCanvas.getContext("2d").fillStyle = ctx.createPattern(patternSource, "repeat");
+        repeatCanvas.getContext("2d").fillRect(0, 0, 64, 32);
+        var repeatXCanvas = document.getElementById("pattern-repeat-x");
+        repeatXCanvas.getContext("2d").fillStyle = ctx.createPattern(patternSource, "repeat-x");
+        repeatXCanvas.getContext("2d").fillRect(0, 0, 64, 32);
+        var repeatYCanvas = document.getElementById("pattern-repeat-y");
+        repeatYCanvas.getContext("2d").fillStyle = ctx.createPattern(patternSource, "repeat-y");
+        repeatYCanvas.getContext("2d").fillRect(0, 0, 64, 32);
+        var noRepeatCanvas = document.getElementById("pattern-no-repeat");
+        noRepeatCanvas.getContext("2d").fillStyle = ctx.createPattern(patternSource, "no-repeat");
+        noRepeatCanvas.getContext("2d").fillRect(0, 0, 64, 32);
+        var imagePattern = ctx.createPattern(imageElement, "repeat");
+        if (!imagePattern) fail("createPattern rejected an HTML image source");
+        ctx.fillStyle = imagePattern; ctx.fillRect(300, 180, 12, 12);
+
+        /* Assigning width resets the bitmap, context state, clip, transform,
+           dash and saved stack, even when assigned its current value. */
+        var resizeCanvas = document.getElementById("resize-check");
+        var resizeContext = resizeCanvas.getContext("2d");
+        resizeContext.fillStyle = "#00ff00"; resizeContext.globalAlpha = 0.25;
+        resizeContext.lineCap = "round"; resizeContext.lineJoin = "bevel"; resizeContext.miterLimit = 3;
+        resizeContext.translate(1, 1); resizeContext.setLineDash([2, 3]); resizeContext.lineDashOffset = 2;
+        resizeContext.save(); resizeContext.beginPath(); resizeContext.rect(0, 0, 1, 1); resizeContext.clip();
+        resizeCanvas.width = resizeCanvas.width;
+        var resizeMatrix = resizeContext.getTransform();
+        if (resizeCanvas.getContext("2d") !== resizeContext || resizeContext.fillStyle !== "#000000" ||
+            resizeContext.globalAlpha !== 1 || resizeContext.lineCap !== "butt" || resizeContext.lineJoin !== "miter" ||
+            resizeContext.miterLimit !== 10 || resizeContext.lineDashOffset !== 0 || resizeContext.getLineDash().length !== 0 ||
+            resizeMatrix.a !== 1 || resizeMatrix.d !== 1 || resizeMatrix.e !== 0 || resizeMatrix.f !== 0)
+            fail("canvas dimension assignment did not reset the context");
+        resizeContext.fillStyle = "#00ff00"; resizeContext.fillRect(2, 2, 1, 1);
+        if (pixel(resizeContext, 2, 2)[1] !== 255) fail("canvas resize retained an old clipping region");
+
+        status.textContent = "PASS: transforms, rectangle path preservation, dashes, caps/joins, clipping, gradients, text, image drawing, CanvasPattern, ImageData, context identity, and resize reset. Inspect the visible samples and CWV.log.";
+    } catch (error) {
+        if (status.textContent.indexOf("FAIL:") !== 0) status.textContent = "FAIL: JavaScript exception: " + String(error);
+    }
+}());
+</script>
+
+<hr>
+<h2>Canvas scrolling and redraw test</h2>
+<p>Scroll past the spacer. The lower canvas should move with the page, remain aligned with its border, and retain its drawing. Its moving bar should continue updating when it is visible.</p>
+<div style="height:360px; background:#263445; border:2px solid #8290a3; padding:8px;">
+  <p>This intentionally tall spacer separates the canvases. Scroll at different speeds and stop with the lower canvas partly visible.</p>
+</div>
+<canvas id="scroll-surface" width="280" height="88"></canvas>
+<p id="scroll-status">SCROLL TEST: waiting for JavaScript...</p>
+<script>
+(function () {
+    var canvas = document.getElementById("scroll-surface");
+    var status = document.getElementById("scroll-status");
+    var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+    var tick = 0;
+    if (!ctx) { status.textContent = "SCROLL TEST FAIL: second canvas context unavailable."; return; }
+    ctx.fillStyle = "#17212e"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2; ctx.strokeRect(1, 1, canvas.width - 2, canvas.height - 2);
+    setInterval(function () {
+        var x;
+        tick = (tick + 1) % 50;
+        ctx.clearRect(4, 4, canvas.width - 8, canvas.height - 8);
+        ctx.fillStyle = "#17212e"; ctx.fillRect(4, 4, canvas.width - 8, canvas.height - 8);
+        x = 8 + tick * 4;
+        ctx.fillStyle = "#00d084"; ctx.fillRect(x, 20, 20, 52);
+        ctx.fillStyle = "#f5c542"; ctx.fillRect(8, 10, canvas.width - 16, 4);
+        status.textContent = "SCROLL TEST RUNNING: redraw " + tick + "/49. Check alignment, clipping, and persistence while scrolling.";
+    }, 250);
+}());
+</script>
 </body>
 </html>

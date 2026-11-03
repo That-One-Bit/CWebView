@@ -1451,13 +1451,55 @@ static unsigned js_canvas_gradient_color(duk_context *ctx, int style_index,
     return colors[count-1];
 }
 
+static unsigned js_canvas_pattern_color(duk_context *ctx, int pattern_index,
+                                         double x, double y) {
+    int width, height, ix, iy;
+    char repetition[16] = "repeat";
+    duk_size_t data_size = 0;
+    unsigned char *data;
+    unsigned color = 0;
+    pattern_index = duk_normalize_index(ctx, pattern_index);
+    duk_get_prop_string(ctx, pattern_index, "width");
+    width = duk_get_int_default(ctx, -1, 0); duk_pop(ctx);
+    duk_get_prop_string(ctx, pattern_index, "height");
+    height = duk_get_int_default(ctx, -1, 0); duk_pop(ctx);
+    duk_get_prop_string(ctx, pattern_index, "repetition");
+    if (duk_is_string(ctx, -1))
+        snprintf(repetition, sizeof(repetition), "%s", duk_get_string(ctx, -1));
+    duk_pop(ctx);
+    if (width <= 0 || height <= 0) return 0;
+    ix = (int)floor(x); iy = (int)floor(y);
+    if (!strcmp(repetition, "repeat") || !strcmp(repetition, "repeat-x")) {
+        ix %= width; if (ix < 0) ix += width;
+    } else if (ix < 0 || ix >= width) return 0;
+    if (!strcmp(repetition, "repeat") || !strcmp(repetition, "repeat-y")) {
+        iy %= height; if (iy < 0) iy += height;
+    } else if (iy < 0 || iy >= height) return 0;
+    duk_get_prop_string(ctx, pattern_index, DUK_HIDDEN_SYMBOL("data"));
+    data = (unsigned char *)duk_get_buffer_data(ctx, -1, &data_size);
+    if (data && data_size >= (duk_size_t)width * (duk_size_t)height * 4u) {
+        const unsigned char *pixel = data + 4u * ((size_t)iy * (size_t)width + (size_t)ix);
+        color = (unsigned)pixel[0] | ((unsigned)pixel[1] << 8) |
+                ((unsigned)pixel[2] << 16) | ((unsigned)pixel[3] << 24);
+    }
+    duk_pop(ctx);
+    return color;
+}
+
 static unsigned js_canvas_context_style_color_at(duk_context *ctx,
                                                    const char *property,
                                                    double x, double y) {
     unsigned color = rgba(0,0,0,255);
     duk_push_this(ctx); duk_get_prop_string(ctx,-1,property);
-    if (duk_is_object(ctx,-1)) color=js_canvas_gradient_color(ctx,-1,x,y);
-    else color=parse_color(duk_safe_to_string(ctx,-1),color);
+    if (duk_is_object(ctx,-1)) {
+        int is_pattern = 0;
+        duk_get_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("kind"));
+        if (duk_is_string(ctx, -1))
+            is_pattern = !strcmp(duk_get_string(ctx, -1), "pattern");
+        duk_pop(ctx);
+        if (is_pattern) color = js_canvas_pattern_color(ctx, -1, x, y);
+        else color = js_canvas_gradient_color(ctx, -1, x, y);
+    } else color=parse_color(duk_safe_to_string(ctx,-1),color);
     duk_pop_2(ctx);
     return color;
 }
@@ -1465,18 +1507,20 @@ static unsigned js_canvas_context_style_color_at(duk_context *ctx,
 static void js_canvas_paint_style_span(duk_context *ctx, CwvNode *n,
                                        const char *property, int x0, int y,
                                        int x1, double alpha) {
-    int x, is_gradient = 0;
+    int x, per_pixel = 0;
     duk_push_this(ctx); duk_get_prop_string(ctx, -1, property);
     if (duk_is_object(ctx, -1)) {
         duk_get_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("kind"));
-        is_gradient = duk_is_string(ctx, -1) &&
-                      (!strcmp(duk_get_string(ctx, -1), "linear") ||
-                       !strcmp(duk_get_string(ctx, -1), "radial"));
+        per_pixel = duk_is_string(ctx, -1) &&
+                    (!strcmp(duk_get_string(ctx, -1), "linear") ||
+                     !strcmp(duk_get_string(ctx, -1), "radial") ||
+                     !strcmp(duk_get_string(ctx, -1), "pattern"));
         duk_pop(ctx);
     }
-    if (is_gradient) {
+    if (per_pixel) {
         for (x = x0; x < x1; x++) {
-            unsigned c = js_canvas_gradient_color(ctx, -1, x + 0.5, y + 0.5);
+            unsigned c = js_canvas_context_style_color_at(ctx, property,
+                                                           x + 0.5, y + 0.5);
             js_canvas_paint_bounds(n, x, y, x+1, y+1, c, alpha);
         }
     } else {
@@ -1678,17 +1722,19 @@ static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
     if (!isfinite(x)||!isfinite(y)||!isfinite(w)||!isfinite(h)||
         !isfinite(x2)||!isfinite(y2)) return 0;
     {
-        double m[6]; int bx0,by0,bx1,by1, gradient=0;
+        double m[6]; int bx0,by0,bx1,by1, per_pixel=0;
         duk_push_this(ctx); duk_get_prop_string(ctx,-1,"fillStyle");
         if (duk_is_object(ctx,-1)) {
             duk_get_prop_string(ctx,-1,DUK_HIDDEN_SYMBOL("kind"));
-            gradient = duk_is_string(ctx,-1) &&
-                (!strcmp(duk_get_string(ctx,-1),"linear") || !strcmp(duk_get_string(ctx,-1),"radial"));
+            per_pixel = duk_is_string(ctx,-1) &&
+                (!strcmp(duk_get_string(ctx,-1),"linear") ||
+                 !strcmp(duk_get_string(ctx,-1),"radial") ||
+                 !strcmp(duk_get_string(ctx,-1),"pattern"));
             duk_pop(ctx);
         }
         duk_pop_2(ctx);
         js_canvas_get_transform(ctx,m);
-        if (!gradient && m[0]==1.0 && m[1]==0.0 && m[2]==0.0 && m[3]==1.0 && m[4]==0.0 && m[5]==0.0) {
+        if (!per_pixel && m[0]==1.0 && m[1]==0.0 && m[2]==0.0 && m[3]==1.0 && m[4]==0.0 && m[5]==0.0) {
             if (js_canvas_rect_bounds(n,x,y,w,h,&bx0,&by0,&bx1,&by1)) {
                 js_canvas_paint_bounds(n,bx0,by0,bx1,by1,
                     js_canvas_context_color(ctx,"fillStyle"),js_canvas_context_alpha(ctx));
@@ -1943,8 +1989,172 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
     return 0;
 }
 
+/* CanvasPattern stores a bounded RGBA snapshot.  This avoids repeatedly
+ * reading a console texture during every pixel sample and keeps pattern
+ * rasterization identical across platform backends. */
+static duk_ret_t js_canvas_create_pattern(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int src_idx, width, height;
+    const char *repetition = duk_is_undefined(ctx, 1) ? "repeat" : duk_safe_to_string(ctx, 1);
+    CwvNode *source;
+    unsigned char *temporary = NULL;
+    const unsigned char *pixels = NULL;
+    size_t bytes;
+    if (!r || !duk_is_object(ctx, 0)) { duk_push_null(ctx); return 1; }
+    if (strcmp(repetition, "repeat") && strcmp(repetition, "repeat-x") &&
+        strcmp(repetition, "repeat-y") && strcmp(repetition, "no-repeat")) {
+        duk_push_null(ctx); return 1;
+    }
+    duk_get_prop_string(ctx, 0, DUK_HIDDEN_SYMBOL("idx"));
+    src_idx = duk_get_int_default(ctx, -1, -1); duk_pop(ctx);
+    if (src_idx < 0 || src_idx >= r->node_count) { duk_push_null(ctx); return 1; }
+    source = &r->nodes[src_idx];
+    if (source->is_canvas && js_canvas_ensure(source) && source->canvas_pixels) {
+        width = source->canvas_width; height = source->canvas_height;
+        pixels = source->canvas_pixels;
+    } else if (source->is_image && source->image) {
+        width = cwv_tex_width(source->image); height = cwv_tex_height(source->image);
+        if (width <= 0 || height <= 0 || (size_t)width * (size_t)height > 4u * 1024u * 1024u)
+            { duk_push_null(ctx); return 1; }
+        temporary = (unsigned char *)malloc((size_t)width * (size_t)height * 4u);
+        if (!temporary || !cwv_tex_read_rgba_buffer(source->image, temporary, width, height)) {
+            free(temporary); duk_push_null(ctx); return 1;
+        }
+        pixels = temporary;
+    } else { duk_push_null(ctx); return 1; }
+    if (width <= 0 || height <= 0 || (size_t)width * (size_t)height > 4u * 1024u * 1024u) {
+        free(temporary); duk_push_null(ctx); return 1;
+    }
+    bytes = (size_t)width * (size_t)height * 4u;
+    duk_push_object(ctx);
+    duk_push_string(ctx, "pattern"); duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("kind"));
+    duk_push_int(ctx, width); duk_put_prop_string(ctx, -2, "width");
+    duk_push_int(ctx, height); duk_put_prop_string(ctx, -2, "height");
+    duk_push_string(ctx, repetition); duk_put_prop_string(ctx, -2, "repetition");
+    {
+        void *buffer = duk_push_fixed_buffer(ctx, (duk_size_t)bytes);
+        if (!buffer) { free(temporary); duk_pop(ctx); duk_push_null(ctx); return 1; }
+        memcpy(buffer, pixels, bytes);
+        duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("data"));
+    }
+    free(temporary);
+    return 1;
+}
+
+static int js_canvas_image_data_dimensions(int width, int height, size_t *bytes) {
+    size_t pixels;
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096) return 0;
+    pixels = (size_t)width * (size_t)height;
+    if (pixels > 4u * 1024u * 1024u || pixels > ((size_t)-1) / 4u) return 0;
+    *bytes = pixels * 4u;
+    return 1;
+}
+
+static void js_canvas_push_image_data(duk_context *ctx, int width, int height,
+                                      const unsigned char *pixels) {
+    size_t bytes;
+    void *buffer;
+    if (!js_canvas_image_data_dimensions(width, height, &bytes)) {
+        duk_push_null(ctx); return;
+    }
+    duk_push_object(ctx);
+    duk_push_int(ctx, width); duk_put_prop_string(ctx, -2, "width");
+    duk_push_int(ctx, height); duk_put_prop_string(ctx, -2, "height");
+    buffer = duk_push_fixed_buffer(ctx, (duk_size_t)bytes);
+    if (!buffer) { duk_pop_2(ctx); duk_push_null(ctx); return; }
+    if (pixels) memcpy(buffer, pixels, bytes); else memset(buffer, 0, bytes);
+    duk_push_buffer_object(ctx, -1, 0, (duk_size_t)bytes, DUK_BUFOBJ_UINT8CLAMPEDARRAY);
+    duk_dup(ctx, -1); duk_put_prop_string(ctx, -4, "data");
+    duk_dup(ctx, -2); duk_put_prop_string(ctx, -4, DUK_HIDDEN_SYMBOL("data"));
+    duk_pop_2(ctx);
+}
+
+static duk_ret_t js_canvas_create_image_data(duk_context *ctx) {
+    int width, height;
+    if (duk_is_object(ctx, 0)) {
+        duk_get_prop_string(ctx, 0, "width"); width = duk_get_int_default(ctx, -1, 0); duk_pop(ctx);
+        duk_get_prop_string(ctx, 0, "height"); height = duk_get_int_default(ctx, -1, 0); duk_pop(ctx);
+    } else { width = duk_to_int(ctx, 0); height = duk_to_int(ctx, 1); }
+    if (width <= 0 || height <= 0 || width > 4096 || height > 4096 ||
+        (size_t)width * (size_t)height > 4u * 1024u * 1024u)
+        return DUK_RET_RANGE_ERROR;
+    js_canvas_push_image_data(ctx, width, height, NULL);
+    return 1;
+}
+
+static duk_ret_t js_canvas_get_image_data(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    int sx = duk_to_int(ctx, 0), sy = duk_to_int(ctx, 1);
+    int width = duk_to_int(ctx, 2), height = duk_to_int(ctx, 3);
+    unsigned char *pixels;
+    size_t bytes;
+    int x, y;
+    if (!n || width <= 0 || height <= 0 ||
+        !js_canvas_image_data_dimensions(width, height, &bytes)) return DUK_RET_RANGE_ERROR;
+    pixels = (unsigned char *)calloc(1, bytes);
+    if (!pixels) return DUK_RET_ERROR;
+    for (y = 0; y < height; y++) for (x = 0; x < width; x++) {
+        int64_t dx = (int64_t)sx + x, dy = (int64_t)sy + y;
+        if (dx >= 0 && dy >= 0 && dx < n->canvas_width && dy < n->canvas_height) {
+            memcpy(pixels + 4u * ((size_t)y * (size_t)width + (size_t)x),
+                   n->canvas_pixels + 4u * ((size_t)dy * (size_t)n->canvas_width + (size_t)dx), 4u);
+        }
+    }
+    js_canvas_push_image_data(ctx, width, height, pixels);
+    free(pixels);
+    return 1;
+}
+
+static duk_ret_t js_canvas_put_image_data(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    int width, height, dx, dy, sx0 = 0, sy0 = 0, sx1, sy1, x, y;
+    duk_size_t data_size = 0;
+    unsigned char *data;
+    size_t expected;
+    if (!n || !duk_is_object(ctx, 0)) return 0;
+    duk_get_prop_string(ctx, 0, "width"); width = duk_get_int_default(ctx, -1, 0); duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, "height"); height = duk_get_int_default(ctx, -1, 0); duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, DUK_HIDDEN_SYMBOL("data"));
+    data = (unsigned char *)duk_get_buffer_data(ctx, -1, &data_size);
+    if (!js_canvas_image_data_dimensions(width, height, &expected) || !data || data_size < expected) {
+        duk_pop(ctx); return 0;
+    }
+    dx = duk_to_int(ctx, 1); dy = duk_to_int(ctx, 2);
+    sx1 = width; sy1 = height;
+    if (duk_get_top(ctx) >= 7) {
+        int64_t dirty_x = duk_to_int(ctx, 3), dirty_y = duk_to_int(ctx, 4);
+        int64_t dirty_w = duk_to_int(ctx, 5), dirty_h = duk_to_int(ctx, 6);
+        int64_t dirty_right, dirty_bottom;
+        if (dirty_w < 0) { dirty_x += dirty_w; dirty_w = -dirty_w; }
+        if (dirty_h < 0) { dirty_y += dirty_h; dirty_h = -dirty_h; }
+        dirty_right = dirty_x + dirty_w; dirty_bottom = dirty_y + dirty_h;
+        if (dirty_x < 0) dirty_x = 0;
+        if (dirty_y < 0) dirty_y = 0;
+        if (dirty_right > width) dirty_right = width;
+        if (dirty_bottom > height) dirty_bottom = height;
+        if (dirty_right < dirty_x) dirty_right = dirty_x;
+        if (dirty_bottom < dirty_y) dirty_bottom = dirty_y;
+        sx0 = (int)dirty_x; sy0 = (int)dirty_y;
+        sx1 = (int)dirty_right; sy1 = (int)dirty_bottom;
+    }
+    for (y = sy0; y < sy1; y++) for (x = sx0; x < sx1; x++) {
+        int64_t tx = (int64_t)dx + x, ty = (int64_t)dy + y;
+        if (tx >= 0 && ty >= 0 && tx < n->canvas_width && ty < n->canvas_height) {
+            memcpy(n->canvas_pixels + 4u * ((size_t)ty * (size_t)n->canvas_width + (size_t)tx),
+                   data + 4u * ((size_t)y * (size_t)width + (size_t)x), 4u);
+        }
+    }
+    duk_pop(ctx);
+    n->canvas_dirty = 1;
+    return 0;
+}
+
 static const JsFn JS_CANVAS_METHODS[] = {
     { "drawImage", js_canvas_draw_image },
+    { "createPattern", js_canvas_create_pattern },
+    { "createImageData", js_canvas_create_image_data },
+    { "getImageData", js_canvas_get_image_data },
+    { "putImageData", js_canvas_put_image_data },
     { "createLinearGradient", js_canvas_create_linear_gradient },
     { "createRadialGradient", js_canvas_create_radial_gradient },
     { "fillText", js_canvas_fill_text },

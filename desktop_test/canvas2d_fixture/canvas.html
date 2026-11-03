@@ -1,11 +1,18 @@
 <!doctype html><html><body>
-<canvas id="surface" width="32" height="96"></canvas>
+<canvas id="surface" width="32" height="128"></canvas>
 <canvas id="resize-check" width="4" height="4"></canvas>
 <canvas id="source" width="2" height="2"></canvas>
+<canvas id="pattern-source" width="2" height="2"></canvas>
+<canvas id="pattern-check-repeat" width="8" height="8"></canvas>
+<canvas id="pattern-check-x" width="8" height="2"></canvas>
+<canvas id="pattern-check-y" width="2" height="8"></canvas>
+<canvas id="pattern-check-none" width="8" height="8"></canvas>
+<canvas id="pattern-check-image" width="8" height="8"></canvas>
+<canvas id="pattern-stroke-check" width="8" height="2"></canvas>
 <img id="canvas-image-source" src="data:image/bmp;base64,Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAATCwAAEwsAAAAAAAAAAAAA/wAA////AAAAAP8A/wAAAA==">
 <script>
 var surface = document.getElementById("surface");
-if (surface.width !== 32 || surface.height !== 96) throw new Error("Canvas dimensions incorrect");
+if (surface.width !== 32 || surface.height !== 128) throw new Error("Canvas dimensions incorrect");
 var ctx = surface.getContext("2d");
 if (!ctx) throw new Error("Canvas 2D context missing");
 if (ctx.lineCap !== "butt" || ctx.lineJoin !== "miter" || ctx.miterLimit !== 10)
@@ -235,6 +242,53 @@ ctx.drawImage(sourceCanvas, 1, 1, 1, 1, 28, 90, 2, 2);
 var imageElement = document.getElementById("canvas-image-source");
 if (!imageElement) throw new Error("HTML img id lookup failed");
 ctx.drawImage(imageElement, 24, 82, 4, 4);
+
+/* CanvasPattern snapshots canvas pixels and supports all repeat modes. */
+var patternSource = document.getElementById("pattern-source");
+var patternContext = patternSource.getContext("2d");
+patternContext.fillStyle = "#ff0000"; patternContext.fillRect(0, 0, 1, 1);
+patternContext.fillStyle = "#00ff00"; patternContext.fillRect(1, 0, 1, 1);
+patternContext.fillStyle = "#0000ff"; patternContext.fillRect(0, 1, 1, 1);
+patternContext.fillStyle = "#ffffff"; patternContext.fillRect(1, 1, 1, 1);
+var repeatedPattern = ctx.createPattern(patternSource, "repeat");
+if (!repeatedPattern) throw new Error("Canvas createPattern failed");
+var patternRepeatContext = document.getElementById("pattern-check-repeat").getContext("2d");
+patternRepeatContext.fillStyle = repeatedPattern; patternRepeatContext.fillRect(0, 0, 8, 8);
+var patternXContext = document.getElementById("pattern-check-x").getContext("2d");
+patternXContext.fillStyle = ctx.createPattern(patternSource, "repeat-x"); patternXContext.fillRect(0, 0, 8, 2);
+var patternYContext = document.getElementById("pattern-check-y").getContext("2d");
+patternYContext.fillStyle = ctx.createPattern(patternSource, "repeat-y"); patternYContext.fillRect(0, 0, 2, 8);
+var patternNoneContext = document.getElementById("pattern-check-none").getContext("2d");
+patternNoneContext.fillStyle = ctx.createPattern(patternSource, "no-repeat"); patternNoneContext.fillRect(0, 0, 8, 8);
+var imagePatternContext = document.getElementById("pattern-check-image").getContext("2d");
+imagePatternContext.fillStyle = ctx.createPattern(imageElement, "repeat");
+imagePatternContext.fillRect(0, 0, 8, 8);
+var patternStrokeContext = document.getElementById("pattern-stroke-check").getContext("2d");
+patternStrokeContext.strokeStyle = repeatedPattern; patternStrokeContext.lineWidth = 1;
+patternStrokeContext.beginPath(); patternStrokeContext.moveTo(0, 0); patternStrokeContext.lineTo(1, 0); patternStrokeContext.lineTo(2, 0); patternStrokeContext.stroke();
+
+/* ImageData exposes a clamped byte array and copies raw RGBA without
+ * applying transforms, alpha, or the current clipping mask. */
+var imageData = ctx.createImageData(2, 2);
+imageData.data[0] = 12; imageData.data[1] = 34; imageData.data[2] = 56; imageData.data[3] = 255;
+imageData.data[4] = 210; imageData.data[5] = 120; imageData.data[6] = 30; imageData.data[7] = 255;
+imageData.data[8] = 70; imageData.data[9] = 80; imageData.data[10] = 90; imageData.data[11] = 255;
+imageData.data[12] = 200; imageData.data[13] = 210; imageData.data[14] = 220; imageData.data[15] = 255;
+if (imageData.data.length !== 16) throw new Error("ImageData byte array length incorrect");
+ctx.globalAlpha = 0.1;
+ctx.save(); ctx.translate(10, 0); ctx.beginPath(); ctx.rect(0, 0, 1, 1); ctx.clip();
+ctx.putImageData(imageData, 2, 106, 1, 0, 1, 2);
+ctx.restore(); ctx.globalAlpha = 1;
+ctx.putImageData(imageData, 4, 106);
+var readback = ctx.getImageData(4, 106, 2, 2);
+if (readback.width !== 2 || readback.height !== 2 ||
+    readback.data[0] !== 12 || readback.data[1] !== 34 || readback.data[2] !== 56 ||
+    readback.data[4] !== 210 || readback.data[5] !== 120 ||
+    ctx.getImageData(-1, -1, 1, 1).data[3] !== 0)
+    throw new Error("ImageData read/write or out-of-bounds behavior failed");
+var copiedImageData = ctx.createImageData(imageData);
+if (copiedImageData.width !== 2 || copiedImageData.height !== 2 || copiedImageData.data[3] !== 0)
+    throw new Error("createImageData(existing ImageData) failed");
 
 var resetCanvas = document.getElementById("resize-check");
 var resetContext = resetCanvas.getContext("2d");

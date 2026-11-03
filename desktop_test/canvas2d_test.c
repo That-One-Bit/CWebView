@@ -31,7 +31,9 @@ int main(int argc, char **argv) {
             if (!strcmp(r->nodes[i].id, "resize-check")) { reset_index = i; break; }
         if (reset_index < 0 || !r->nodes[reset_index].canvas_pixels ||
             r->nodes[reset_index].canvas_clip_mask != NULL) {
-            puts("FAIL: canvas resize did not reset its clipping state");
+            char console[4096];
+            js_console_dump(r, console, sizeof(console));
+            printf("FAIL: canvas resize did not reset its clipping state (index=%d pixels=%p clip=%p)\n%s\n", reset_index, reset_index >= 0 ? (void *)r->nodes[reset_index].canvas_pixels : NULL, reset_index >= 0 ? (void *)r->nodes[reset_index].canvas_clip_mask : NULL, console);
             return 1;
         }
         {
@@ -256,6 +258,70 @@ int main(int argc, char **argv) {
             }
         }
         {
+            const unsigned char *dirty_put = n->canvas_pixels + ((size_t)106 * n->canvas_width + 3u) * 4u;
+            const unsigned char *dirty_outside = n->canvas_pixels + ((size_t)106 * n->canvas_width + 2u) * 4u;
+            const unsigned char *put_top_left = n->canvas_pixels + ((size_t)106 * n->canvas_width + 4u) * 4u;
+            const unsigned char *put_top_right = n->canvas_pixels + ((size_t)106 * n->canvas_width + 5u) * 4u;
+            const unsigned char *put_bottom_left = n->canvas_pixels + ((size_t)107 * n->canvas_width + 4u) * 4u;
+            const unsigned char *put_bottom_right = n->canvas_pixels + ((size_t)107 * n->canvas_width + 5u) * 4u;
+            if (dirty_put[0] != 210 || dirty_put[1] != 120 || dirty_put[2] != 30 || dirty_put[3] != 255 ||
+                dirty_outside[3] != 0 ||
+                put_top_left[0] != 12 || put_top_left[1] != 34 || put_top_left[2] != 56 || put_top_left[3] != 255 ||
+                put_top_right[0] != 210 || put_top_right[1] != 120 || put_top_right[2] != 30 || put_top_right[3] != 255 ||
+                put_bottom_left[0] != 70 || put_bottom_left[1] != 80 || put_bottom_left[2] != 90 || put_bottom_left[3] != 255 ||
+                put_bottom_right[0] != 200 || put_bottom_right[1] != 210 || put_bottom_right[2] != 220 || put_bottom_right[3] != 255) {
+                printf("FAIL: ImageData put pixels dirty=%u,%u,%u,%u outside=%u topLeft=%u,%u,%u,%u\n",
+                       dirty_put[0],dirty_put[1],dirty_put[2],dirty_put[3],dirty_outside[3],
+                       put_top_left[0],put_top_left[1],put_top_left[2],put_top_left[3]);
+                return 1;
+            }
+        }
+        {
+            const char *ids[] = { "pattern-check-repeat", "pattern-check-x", "pattern-check-y", "pattern-check-none", "pattern-check-image", "pattern-stroke-check" };
+            CwvNode *pattern_nodes[6] = { NULL, NULL, NULL, NULL, NULL, NULL };
+            int node_index, mode;
+            for (node_index = 0; node_index < r->node_count; node_index++) {
+                for (mode = 0; mode < 6; mode++)
+                    if (!strcmp(r->nodes[node_index].id, ids[mode]))
+                        pattern_nodes[mode] = &r->nodes[node_index];
+            }
+            for (mode = 0; mode < 6; mode++) {
+                if (!pattern_nodes[mode] || !pattern_nodes[mode]->canvas_pixels) {
+                    printf("FAIL: CanvasPattern fixture %s was not initialized\n", ids[mode]);
+                    return 1;
+                }
+            }
+            {
+                const unsigned char *repeat_red = pattern_nodes[0]->canvas_pixels;
+                const unsigned char *repeat_green = pattern_nodes[0]->canvas_pixels + 4u;
+                const unsigned char *repeat_blue = pattern_nodes[0]->canvas_pixels + 8u * 4u;
+                const unsigned char *repeat_again = pattern_nodes[0]->canvas_pixels + 2u * 4u;
+                const unsigned char *repeat_x_pixel = pattern_nodes[1]->canvas_pixels + 2u * 4u;
+                const unsigned char *repeat_y_pixel = pattern_nodes[2]->canvas_pixels + ((size_t)2 * 2u) * 4u;
+                const unsigned char *repeat_y_blue = pattern_nodes[2]->canvas_pixels + ((size_t)3 * 2u) * 4u;
+                const unsigned char *none_blank = pattern_nodes[3]->canvas_pixels + 2u * 4u;
+                const unsigned char *image_pattern_red = pattern_nodes[4]->canvas_pixels;
+                const unsigned char *image_pattern_green = pattern_nodes[4]->canvas_pixels + 4u;
+                const unsigned char *pattern_stroke_red = pattern_nodes[5]->canvas_pixels;
+                const unsigned char *pattern_stroke_green = pattern_nodes[5]->canvas_pixels + 4u;
+                if (repeat_red[0] != 255 || repeat_red[3] != 255 ||
+                    repeat_green[1] != 255 || repeat_green[3] != 255 ||
+                    repeat_blue[2] != 255 || repeat_blue[3] != 255 ||
+                    repeat_again[0] != 255 || repeat_again[3] != 255 ||
+                    repeat_x_pixel[0] != 255 || repeat_x_pixel[3] != 255 ||
+                    repeat_y_pixel[0] != 255 || repeat_y_pixel[3] != 255 ||
+                    repeat_y_blue[2] != 255 || repeat_y_blue[3] != 255 ||
+                    none_blank[3] != 0 ||
+                    image_pattern_red[0] != 255 || image_pattern_red[1] != 0 || image_pattern_red[3] != 255 ||
+                    image_pattern_green[0] != 0 || image_pattern_green[1] != 255 || image_pattern_green[3] != 255 ||
+                    pattern_stroke_red[0] != 255 || pattern_stroke_red[3] != 255 ||
+                    pattern_stroke_green[1] != 255 || pattern_stroke_green[3] != 255) {
+                    printf("FAIL: CanvasPattern repetition modes returned unexpected pixels (stroke=%u,%u,%u,%u / %u,%u,%u,%u)\n", pattern_stroke_red[0],pattern_stroke_red[1],pattern_stroke_red[2],pattern_stroke_red[3],pattern_stroke_green[0],pattern_stroke_green[1],pattern_stroke_green[2],pattern_stroke_green[3]);
+                    return 1;
+                }
+            }
+        }
+        {
             const unsigned char *repeat_context_pixel = n->canvas_pixels + 4u * 4u;
             if (repeat_context_pixel[0] != 0x12 || repeat_context_pixel[1] != 0x34 ||
                 repeat_context_pixel[2] != 0x56 || repeat_context_pixel[3] != 255) {
@@ -283,7 +349,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("Canvas 2D test: PASS (paths, transforms, caps/joins, clipping, gradients, bitmap text, drawImage, alpha, RGBA backing store)");
+    puts("Canvas 2D test: PASS (paths, transforms, caps/joins, clipping, gradients, bitmap text, drawImage, patterns, ImageData, alpha, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;
 }

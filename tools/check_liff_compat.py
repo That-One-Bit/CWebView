@@ -49,11 +49,11 @@ if not errors:
     print("LIFF compatibility fixture: PASS (isolated)")
     for note in notes:
         print(f"  REQUIREMENT: {note}")
-    print("  CANVAS: opt-in static <canvas> supports getContext('2d'), paths, clipping, curves, transforms, line caps/joins, linear/radial gradients, bitmap text, drawImage, and RGBA backing-store rasterization.")
-    print("  LIMITATION: dynamic createElement, Canvas patterns, pixel APIs, complete browser text metrics/shaping, and full compositing modes are not implemented.")
+    print("  CANVAS: opt-in static <canvas> supports getContext('2d'), paths, clipping, curves, transforms, line caps/joins, linear/radial gradients, CanvasPattern, ImageData, bitmap text, drawImage, and RGBA backing-store rasterization.")
+    print("  LIMITATION: dynamic createElement, pattern transforms, complete browser text metrics/shaping, and full compositing modes are not implemented.")
     print("  WEBGL: context/API is not implemented; its switch remains diagnostic-only.")
     print("  CONFIG: package.jsonc (strict JSON; legacy package.json accepted) cwv-args is parsed once per app-root selection; flags are opt-in and do not change defaults.")
-    print("  TEST: desktop_test/build_canvas2d_test.sh exercises the real JS-to-RGBA backing-store path.")
+    print("  TEST: desktop_test/build_canvas2d_test.sh and build_canvas2d_smoke_test.sh exercise the real JS-to-RGBA backing-store path.")
     print("  LIMITATION: this structural check does not execute the game or prove frame stability.")
     sys.exit(0)
 for error in errors:

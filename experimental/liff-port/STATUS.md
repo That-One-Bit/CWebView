@@ -16,7 +16,7 @@ The C runtime reads this root-level key from `package.jsonc` (or legacy `package
 
 `beta-enable-webgl` is recognized but remains diagnostic-only because no WebGL context/API is implemented. Unknown switches are diagnosed. The manifest parser accepts a plain quoted, space-separated string; it is intentionally not a general JSON parser.
 
-A cross-platform smoke page is available at `web/canvas2d-smoke.html`. It now checks basic drawing, affine transforms, save/restore, dashed strokes, context identity, and a second continuously redrawn canvas after a scroll spacer. The desktop regression test `desktop_test/build_canvas2d_test.sh` verifies the JS context, drawing, clearing, transforms, dash state, and pixel bytes.
+A cross-platform smoke page is available at `web/canvas2d-smoke.html`. It now checks affine rectangle operations and path preservation, transforms, dash patterns, line caps/joins, nested clipping and fill rules, linear/radial gradients, bitmap text, canvas/HTML-image drawing, CanvasPattern repetition modes, ImageData reads/writes, context identity, resize reset, and a second continuously redrawn canvas after a scroll spacer. The desktop regression tests `desktop_test/build_canvas2d_test.sh` and `desktop_test/build_canvas2d_smoke_test.sh` exercise the shared backing store and this same smoke page.
 
 ## Compatibility findings
 
@@ -27,7 +27,7 @@ The supplied GameMaker HTML5 build expects substantially more than the current s
 - WebGL context creation and a large WebGL API surface, with some fallback logic;
 - browser event dispatch, image loading, timers/frame scheduling, audio and storage behavior.
 
-CWebView still does not implement dynamic `document.createElement`, Canvas 2D APIs beyond the subset above, or WebGL. The LIFF game is not expected to run yet. The implementation deliberately avoids returning a fake context for unsupported APIs; compatibility claims will follow actual regression coverage.
+CWebView still does not implement dynamic `document.createElement`, Canvas 2D APIs beyond the documented subset, or WebGL. The LIFF game is not expected to run yet. The implementation deliberately avoids returning a fake context for unsupported APIs; compatibility claims will follow actual regression coverage.
 
 ## Isolation and validation
 
