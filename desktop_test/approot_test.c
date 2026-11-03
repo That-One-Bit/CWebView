@@ -66,6 +66,14 @@ int main(void)
           "host navigation accepts app0:/ and extensionless page URLs");
     CHECK(strcmp(cwv_host_current_url(host), "file:///app0/web/index.html") == 0,
           "host stores the resolved HTML URL as the navigation base");
+    CHECK(cwv_host_load(host, "app0:/web/does-not-exist.html") == -4,
+          "missing local navigation reports a not-found error");
+    CHECK(cwv_host_status(host) == CWV_STATUS_READY,
+          "missing navigation keeps the active page ready");
+    CHECK(strcmp(cwv_host_current_url(host), "file:///app0/web/index.html") == 0,
+          "missing navigation does not replace the active page URL");
+    CHECK(cwv_host_load(host, "app0:/web/index") == 0,
+          "valid navigation still works after a missing-page error");
     cwv_host_destroy(host);
 
     /* ---- 2. the Wii-style root: folder the package sits in ---------- */

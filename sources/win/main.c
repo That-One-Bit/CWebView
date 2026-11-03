@@ -464,10 +464,12 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_RBUTTONUP:
         /* Right-click: context menu (CWMenu), same as a console hotkey. */
-        if (cwv_menu_ui_mode(&s_menu) == CWV_MENU_CLOSED)
+        if (cwv_menu_ui_mode(&s_menu) == CWV_MENU_CLOSED) {
             cwv_menu_ui_open(&s_menu, CWV_MENU_MAIN);
-        else
+            s_menu.main_selected = -1;
+        } else {
             cwv_menu_ui_close(&s_menu);
+        }
         return 0;
     case WM_MOUSEWHEEL:
         /* PC convention: Ctrl+wheel zooms, plain wheel scrolls. */
@@ -509,10 +511,12 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (!s_host) return 0;
         if ((wp == VK_SPACE && both_shifts) || wp == VK_F1) {
             /* the PC menu hotkey */
-            if (cwv_menu_ui_mode(&s_menu) == CWV_MENU_CLOSED)
+            if (cwv_menu_ui_mode(&s_menu) == CWV_MENU_CLOSED) {
                 cwv_menu_ui_open(&s_menu, CWV_MENU_MAIN);
-            else
+                s_menu.main_selected = -1;
+            } else {
                 cwv_menu_ui_close(&s_menu);
+            }
             return 0;
         }
         if (ctrl && (wp == 'R' || wp == 'r')) { reload_current(); return 0; }
@@ -527,13 +531,9 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (s_host) (void)cwv_host_set_zoom(s_host, 1.0f);
             return 0;
         }
-        if (cwv_menu_ui_mode(&s_menu) != CWV_MENU_CLOSED) {
-            if (cwv_menu_ui_mode(&s_menu) == CWV_MENU_CLOSED)
-                cwv_menu_ui_open(&s_menu, CWV_MENU_MAIN);
-            else
-                cwv_menu_ui_close(&s_menu);
-            return 0;
-        }
+        /* Once the menu is open, only its explicit close/cancel key should
+         * dismiss it.  Previously every keydown hit a toggle block here,
+         * which closed the menu before arrows/Enter/Escape could be handled. */
         if (cwv_menu_ui_mode(&s_menu) != CWV_MENU_CLOSED) {
             switch (wp) {
             case VK_DOWN:  cwv_menu_ui_input(&s_menu, CWV_MENU_INPUT_DOWN); break;

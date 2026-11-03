@@ -444,7 +444,8 @@ int cwv_host_load(CwvHost *host, const char *url)
     int rc;
 
     if (!host || !url || !*url) return -1;
-    if (host->status == CWV_STATUS_ERROR) return -2;
+    /* A previous load error must not permanently brick navigation.  A new
+     * URL is always allowed to recover the host. */
     if (normalize_app_root_url(url, normalized_url, sizeof(normalized_url)) < 0)
         return -1;
     url = normalized_url;
@@ -461,7 +462,12 @@ int cwv_host_load(CwvHost *host, const char *url)
         snprintf(host->last_error, sizeof(host->last_error),
                  "Web resource does not exist: %.*s",
                  (int)(sizeof(host->last_error) - 30), path);
-        host->status = CWV_STATUS_ERROR;
+        /* Resolve before touching the active backend.  If a page is already
+         * displayed, a bad link should report the error without disabling
+         * that page or changing its URL.  Initial-load failures still expose
+         * ERROR so the launcher can present its normal failure state. */
+        if (!host->current_url[0] || host->status != CWV_STATUS_READY)
+            host->status = CWV_STATUS_ERROR;
         return -4;
     }
     path_root = cwv_platform_path_root();

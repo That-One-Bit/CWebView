@@ -3472,8 +3472,8 @@ NODE 18 tag=[button] text=[] x=87.00 y=248.74 w=86.00 h=27.00 color=FF000000 cex
 NODE 19 tag=[button] text=[PRESS ME] x=94.00 y=251.74 w=72.00 h=21.00 color=FF000000 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=1 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 20 tag=[button] text=[] x=181.00 y=248.74 w=284.00 h=27.00 color=FF000000 cexp=0 bg=FFE0E0E0 hasbg=1 hasb=1 bw=1.00 bc=FF808080 bstyle=1 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=2 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=6.00 pr=6.00 pt=2.00 pb=2.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=1 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=21 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 21 tag=[button] text=[This button has a longer label] x=188.00 y=251.74 w=270.00 h=21.00 color=FF000000 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=1 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
-NODE 22 tag=[button] text=[] x=12.00 y=283.74 w=936.00 h=27.00 color=FF000000 cexp=0 bg=FFE0E0E0 hasbg=1 hasb=1 bw=1.00 bc=FF808080 bstyle=1 fs=0.750 bold=0 cent=1 dnone=0 dexp=1 dmode=0 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=6.00 pr=6.00 pt=2.00 pb=2.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=1 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=23 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
-NODE 23 tag=[button] text=[BLOCK BUTTON] x=414.00 y=286.74 w=108.00 h=21.00 color=FF000000 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=1 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
+NODE 22 tag=[button] text=[] x=12.00 y=283.74 w=122.00 h=27.00 color=FF000000 cexp=0 bg=FFE0E0E0 hasbg=1 hasb=1 bw=1.00 bc=FF808080 bstyle=1 fs=0.750 bold=0 cent=1 dnone=0 dexp=1 dmode=0 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=6.00 pr=6.00 pt=2.00 pb=2.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=1 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=23 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
+NODE 23 tag=[button] text=[BLOCK BUTTON] x=19.00 y=286.74 w=108.00 h=21.00 color=FF000000 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=1 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 24 tag=[button] text=[] x=12.00 y=310.74 w=185.00 h=27.00 color=FF000000 cexp=0 bg=FFE0E0E0 hasbg=1 hasb=1 bw=1.00 bc=FF808080 bstyle=1 fs=0.750 bold=0 cent=1 dnone=0 dexp=1 dmode=2 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=6.00 pr=6.00 pt=2.00 pb=2.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=1 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=25 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 25 tag=[button] text=[INLINE-BLOCK BUTTON] x=19.00 y=313.74 w=171.00 h=21.00 color=FF000000 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=1 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 26 tag=[button] text=[] x=205.00 y=310.74 w=131.00 h=27.00 color=FF000000 cexp=0 bg=FFE0E0E0 hasbg=1 hasb=1 bw=1.00 bc=FF808080 bstyle=1 fs=0.750 bold=0 cent=1 dnone=0 dexp=1 dmode=1 mt=0.00 mr=8.00 mb=0.00 ml=0.00 pl=6.00 pr=6.00 pt=2.00 pb=2.00 img=0 islink=0 href=[] tgt=[] btn=1 press=0 focusself=1 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=27 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
@@ -3509,12 +3509,12 @@ RECT 181.00 274.74 284.00 1.00 FF808080
 RECT 181.00 248.74 1.00 27.00 FF808080
 RECT 464.00 248.74 1.00 27.00 FF808080
 PGF 188.00 267.49 0.75 FF000000 [This button has a longer label]
-RECT 12.00 283.74 936.00 27.00 FFE0E0E0
-RECT 12.00 283.74 936.00 1.00 FF808080
-RECT 12.00 309.74 936.00 1.00 FF808080
+RECT 12.00 283.74 122.00 27.00 FFE0E0E0
+RECT 12.00 283.74 122.00 1.00 FF808080
+RECT 12.00 309.74 122.00 1.00 FF808080
 RECT 12.00 283.74 1.00 27.00 FF808080
-RECT 947.00 283.74 1.00 27.00 FF808080
-PGF 414.00 302.49 0.75 FF000000 [BLOCK BUTTON]
+RECT 133.00 283.74 1.00 27.00 FF808080
+PGF 19.00 302.49 0.75 FF000000 [BLOCK BUTTON]
 RECT 12.00 310.74 185.00 27.00 FFE0E0E0
 RECT 12.00 310.74 185.00 1.00 FF808080
 RECT 12.00 336.74 185.00 1.00 FF808080
@@ -3527,10 +3527,6 @@ RECT 205.00 336.74 131.00 1.00 FF808080
 RECT 205.00 310.74 1.00 27.00 FF808080
 RECT 335.00 310.74 1.00 27.00 FF808080
 PGF 212.00 329.49 0.75 FF000000 [INLINE BUTTON]
-RECT 952.00 0.00 8.00 536.00 DCEEEEEE
-RECT 952.00 0.00 8.00 527.75 E6808080
-RECT 0.00 536.00 952.00 8.00 DCEEEEEE
-RECT 0.00 536.00 935.86 8.00 E6808080
 
 ##### PAGE img_test.html (960x544) scenario=2 #####
 LOAD rc=0
