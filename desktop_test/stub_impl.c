@@ -84,7 +84,7 @@ vita2d_font *vita2d_load_font_file(const char *path) { (void)path; return NULL; 
 
 static vita2d_texture *fake_texture(void) {
     vita2d_texture *t = malloc(sizeof(*t));
-    if (t) { t->width = 64; t->height = 64; }
+    if (t) { t->width = 64; t->height = 64; t->rgba = NULL; }
     return t;
 }
 /* cursor_test.c needs one tunable texture for the CSS url() cursor

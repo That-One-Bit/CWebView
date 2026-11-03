@@ -100,22 +100,8 @@ accessors and window viewport values. See `sources/shared/sources/web/js/runtime
 behavior and event limitations.
 
 Canvas 2D is an opt-in experimental subset (`cwv-args: beta-enable-canvas`). Dirty canvas frames reuse their existing texture where supported; resizing the canvas recreates the backing texture. The current optimization reduces per-frame allocation churn but still uploads the full backing bitmap when dirty.
-The current context supports `getContext("2d")`, `fillRect`, `strokeRect`,
-`clearRect`, `beginPath`, `moveTo`, `lineTo`, `closePath`, `rect`, `clip`,
-`quadraticCurveTo`, `bezierCurveTo`, `arc`, `ellipse`, `save`, `restore`, `fill`,
-`stroke`, `translate`, `rotate`, `scale`, `transform`, `setTransform`,
-`resetTransform`, `getTransform`, `setLineDash`, and `getLineDash`. Properties
-include `fillStyle`, `strokeStyle`, `lineWidth`, `lineCap`, `lineJoin`,
-`miterLimit`, `globalAlpha`, and `lineDashOffset`. Affine transforms are applied to path commands and all three
-rectangle methods (`fillRect`, `strokeRect`, and `clearRect`); rectangle methods
-preserve the current path. Dashed strokes and butt/square/round line caps are
-supported, along with bevel/round/miter joins and miter-limit fallback. `clip()`
-supports nonzero/even-odd path masks and intersects nested clipping regions.
-Curves are
-approximated with bounded line segments. Text, gradients, patterns, image drawing,
-pixel APIs, full compositing semantics, WebGL, workers and complete browser DOM
-coverage are not supplied. See `docs/CANVAS_VITA_TEST.md` for the shared
-implementation, platform upload paths, and a scrolling/redraw hardware test.
+
+The current context supports `getContext("2d")`, `fillRect`, `strokeRect`, `clearRect`, `beginPath`, `moveTo`, `lineTo`, `closePath`, `rect`, `clip`, `quadraticCurveTo`, `bezierCurveTo`, `arc`, `ellipse`, `save`, `restore`, `fill`, `stroke`, `translate`, `rotate`, `scale`, `transform`, `setTransform`, `resetTransform`, `getTransform`, `setLineDash`, `getLineDash`, `createLinearGradient`, `createRadialGradient`, `drawImage`, `fillText`, `strokeText`, and `measureText`. Gradient objects support `addColorStop`. Properties include `fillStyle`, `strokeStyle`, `lineWidth`, `lineCap`, `lineJoin`, `miterLimit`, `globalAlpha`, `lineDashOffset`, `font`, `textAlign`, and `textBaseline`. Affine transforms are applied to path commands and all three rectangle methods; rectangle methods preserve the current path. Linear/radial gradients are sampled in software for fills and strokes. `drawImage` accepts an HTML `<img>` or another canvas with the standard 3-, 5-, and 9-argument forms; image textures are read back through the platform seam into the RGBA backing store. Image sampling is nearest-neighbor. Text is rendered into the backing store with CWV's bundled 8×8 ASCII bitmap face, scaled in integer steps; text measurement is approximate and does not use CSS/loaded font faces. Curves are approximated with bounded line segments. Patterns, pixel reads/writes, compositing modes, full browser text metrics, and WebGL are not yet implemented. Alpha is composited into the software backing store using CWV's current pixel-compositing approach; it is not a complete implementation of browser compositing semantics. See `docs/CANVAS_VITA_TEST.md` for implementation limits, platform readback/upload paths, and the scrolling/redraw hardware test.
 
 ### Language/runtime handling
 

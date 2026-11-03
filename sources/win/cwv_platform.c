@@ -246,6 +246,13 @@ int cwv_tex_update_rgba_buffer(void *tex, const unsigned char *rgba, int w, int 
     memcpy(t->rgba, rgba, (size_t)w * (size_t)h * 4u);
     return 1;
 }
+int cwv_tex_read_rgba_buffer(void *tex, unsigned char *rgba, int w, int h) {
+    WinTex *t = (WinTex *)tex;
+    if (!t || !t->rgba || !rgba || t->w != w || t->h != h || w <= 0 || h <= 0) return 0;
+    memcpy(rgba, t->rgba, (size_t)w * (size_t)h * 4u);
+    return 1;
+}
+
 void *cwv_tex_load_bmp_buffer(const void *buf, unsigned long len) {
     return wic_decode((const unsigned char *)buf, (size_t)len);
 }

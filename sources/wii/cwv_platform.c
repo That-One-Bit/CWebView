@@ -248,6 +248,21 @@ void *cwv_tex_load_rgba_buffer(const unsigned char *rgba, int w, int h) {
     return wii_tex_from_rgba(copy, w, h);
 }
 
+int cwv_tex_read_rgba_buffer(void *texture, unsigned char *rgba, int w, int h) {
+    GRRLIB_texImg *tex = (GRRLIB_texImg *)texture;
+    const u8 *data; u32 blocks_w; int x,y;
+    if (!tex || !tex->data || !rgba || w <= 0 || h <= 0 || tex->w != (u16)w || tex->h != (u16)h) return 0;
+    data = (const u8 *)tex->data; blocks_w = (u32)(((w + 3) & ~3) >> 2);
+    for (y=0;y<h;y++) for (x=0;x<w;x++) {
+        u32 block=((u32)y>>2)*blocks_w+((u32)x>>2);
+        u32 pair=(((u32)(y&3)*4u)+(u32)(x&3))*2u;
+        const u8 *b=data+(size_t)block*64u;
+        u8 *p=rgba+4u*((size_t)y*w+(size_t)x);
+        p[0]=b[pair+1]; p[1]=b[32u+pair]; p[2]=b[32u+pair+1]; p[3]=b[pair];
+    }
+    return 1;
+}
+
 int cwv_tex_update_rgba_buffer(void *texture, const unsigned char *rgba, int w, int h) {
     GRRLIB_texImg *tex = (GRRLIB_texImg *)texture;
     u8 *data;

@@ -327,43 +327,97 @@ int cwv_file_append(const char *path, const void *buf, size_t len) {
 }
 
 /* ---- textures ------------------------------------------------------- */
+#define CWV_WIIU_IMAGE_SHADOWS 32
+#define CWV_WIIU_IMAGE_SHADOW_MAX_BYTES (16u * 1024u * 1024u)
+#define CWV_WIIU_IMAGE_SHADOW_TOTAL_BYTES (32u * 1024u * 1024u)
+static size_t g_image_shadow_bytes = 0;
+static struct {
+    SDL_Texture *texture;
+    unsigned char *rgba;
+    int width, height;
+} g_image_shadows[CWV_WIIU_IMAGE_SHADOWS];
+
+static void wiiu_shadow_add(SDL_Texture *texture, const unsigned char *rgba,
+                            int width, int height) {
+    int i;
+    size_t bytes;
+    unsigned char *copy;
+    if (!texture || !rgba || width<=0 || height<=0 ||
+        (size_t)width*(size_t)height > (size_t)4*1024*1024) return;
+    bytes=(size_t)width*(size_t)height*4u;
+    if (bytes > CWV_WIIU_IMAGE_SHADOW_MAX_BYTES ||
+        bytes > CWV_WIIU_IMAGE_SHADOW_TOTAL_BYTES - g_image_shadow_bytes) return;
+    copy=(unsigned char *)malloc(bytes);
+    if (!copy) return;
+    memcpy(copy,rgba,bytes);
+    for(i=0;i<CWV_WIIU_IMAGE_SHADOWS;i++) if(!g_image_shadows[i].texture) {
+        g_image_shadows[i].texture=texture;
+        g_image_shadows[i].rgba=copy;
+        g_image_shadows[i].width=width;
+        g_image_shadows[i].height=height;
+        g_image_shadow_bytes += bytes;
+        return;
+    }
+    free(copy); /* Keep the texture usable even if the readback shadow table is full. */
+}
+
+static SDL_Texture *wiiu_texture_from_surface(SDL_Surface *surface) {
+    SDL_Surface *converted;
+    SDL_Texture *texture;
+    int y;
+    if (!surface) return NULL;
+    converted=SDL_ConvertSurfaceFormat(surface,SDL_PIXELFORMAT_RGBA32,0);
+    if (converted) {
+        texture=SDL_CreateTextureFromSurface(g_rend,converted);
+        if (texture && converted->pixels && converted->pitch >= converted->w*4) {
+            size_t bytes=(size_t)converted->w*(size_t)converted->h*4u;
+            unsigned char *pixels=(unsigned char *)malloc(bytes);
+            if (pixels) {
+                for(y=0;y<converted->h;y++)
+                    memcpy(pixels+(size_t)y*converted->w*4u,
+                           (const unsigned char *)converted->pixels+(size_t)y*converted->pitch,
+                           (size_t)converted->w*4u);
+                wiiu_shadow_add(texture,pixels,converted->w,converted->h);
+                free(pixels);
+            }
+        }
+        SDL_FreeSurface(converted);
+    } else texture=SDL_CreateTextureFromSurface(g_rend,surface);
+    SDL_FreeSurface(surface);
+    return texture;
+}
+
 void *cwv_tex_load_png_file(const char *path)  { return cwv_tex_load_jpeg_file(path); }
 void *cwv_tex_load_jpeg_file(const char *path) {
     char p[512]; map_path(path, p, sizeof(p));
-    SDL_Surface *s = IMG_Load(p);
-    return s ? SDL_CreateTextureFromSurface(g_rend, s) : NULL;
+    return wiiu_texture_from_surface(IMG_Load(p));
 }
 void *cwv_tex_load_png_buffer(const void *buf, unsigned long len) {
     /* len is REQUIRED here: SDL_RWFromConstMem(buf, -1) would treat the
-     * buffer as a C string and truncate at the first NUL byte - PNG
-     * chunk headers are almost all 0x00, so the decoder would only ever
-     * see the 8-byte signature.  This is why every <img> decoded to
-     * "broken" on the Wii U even after the file itself loaded fine. */
+     * buffer as a C string and truncate at the first NUL byte. */
     SDL_RWops *rw = len ? SDL_RWFromConstMem(buf, (int)len) : NULL;
-    SDL_Surface *s = rw ? IMG_LoadPNG_RW(rw) : NULL;
+    SDL_Surface *surface = rw ? IMG_LoadPNG_RW(rw) : NULL;
     if (rw) rw->close(rw);
-    return s ? SDL_CreateTextureFromSurface(g_rend, s) : NULL;
+    return wiiu_texture_from_surface(surface);
 }
 void *cwv_tex_load_jpeg_buffer(void *buf, unsigned long len) {
     SDL_RWops *rw = SDL_RWFromMem(buf, (int)len);
-    SDL_Surface *s = rw ? IMG_LoadJPG_RW(rw) : NULL;
+    SDL_Surface *surface = rw ? IMG_LoadJPG_RW(rw) : NULL;
     if (rw) rw->close(rw);
-    return s ? SDL_CreateTextureFromSurface(g_rend, s) : NULL;
+    return wiiu_texture_from_surface(surface);
 }
-/* CWI (2026-10-05 (71)): shared lossless decode -> SDL texture.
- * RGBA32 is the byte order the decoder produces (R,G,B,A interleaved). */
+/* CWI is already decoded to top-down RGBA by the shared lossless decoder. */
 void *cwv_tex_load_cwi_buffer(const void *buf, unsigned long len) {
     unsigned char *rgba = NULL;
     int w = 0, h = 0;
-    SDL_Texture *t;
-    if (!cwv_cwi_decode((const unsigned char *)buf, (size_t)len, &rgba, &w, &h))
-        return NULL;
-    t = SDL_CreateTexture(g_rend, SDL_PIXELFORMAT_RGBA32,
-                          SDL_TEXTUREACCESS_STATIC, (int)w, (int)h);
-    if (t)
-        SDL_UpdateTexture(t, NULL, rgba, (int)w * 4);
+    SDL_Texture *texture;
+    if (!cwv_cwi_decode((const unsigned char *)buf, (size_t)len, &rgba, &w, &h)) return NULL;
+    texture=SDL_CreateTexture(g_rend,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,w,h);
+    if (texture && SDL_UpdateTexture(texture,NULL,rgba,w*4)==0)
+        wiiu_shadow_add(texture,rgba,w,h);
+    else if (texture) { SDL_DestroyTexture(texture); texture=NULL; }
     free(rgba);
-    return t;
+    return texture;
 }
 void *cwv_tex_load_rgba_buffer(const unsigned char *rgba, int w, int h) {
     SDL_Texture *t;
@@ -376,6 +430,18 @@ void *cwv_tex_load_rgba_buffer(const unsigned char *rgba, int w, int h) {
     }
     return t;
 }
+int cwv_tex_read_rgba_buffer(void *tex, unsigned char *rgba, int w, int h) {
+    int i;
+    if (!tex || !rgba || w<=0 || h<=0) return 0;
+    for(i=0;i<CWV_WIIU_IMAGE_SHADOWS;i++)
+        if(g_image_shadows[i].texture==(SDL_Texture *)tex) {
+            if(g_image_shadows[i].width!=w || g_image_shadows[i].height!=h) return 0;
+            memcpy(rgba,g_image_shadows[i].rgba,(size_t)w*(size_t)h*4u);
+            return 1;
+        }
+    return 0;
+}
+
 int cwv_tex_update_rgba_buffer(void *tex, const unsigned char *rgba, int w, int h) {
     SDL_Texture *t = (SDL_Texture *)tex;
     int tw = 0, th = 0;
@@ -385,9 +451,9 @@ int cwv_tex_update_rgba_buffer(void *tex, const unsigned char *rgba, int w, int 
 }
 void *cwv_tex_load_bmp_buffer(const void *buf, unsigned long len) {
     SDL_RWops *rw = len ? SDL_RWFromConstMem(buf, (int)len) : NULL;
-    SDL_Surface *s = rw ? IMG_LoadBMP_RW(rw) : NULL;
+    SDL_Surface *surface = rw ? IMG_LoadBMP_RW(rw) : NULL;
     if (rw) rw->close(rw);
-    return s ? SDL_CreateTextureFromSurface(g_rend, s) : NULL;
+    return wiiu_texture_from_surface(surface);
 }
 int cwv_tex_width(void *tex) {
     int w = 0; if (tex) SDL_QueryTexture((SDL_Texture *)tex, NULL, NULL, &w, NULL);
@@ -403,7 +469,18 @@ void cwv_tex_set_filter(void *tex, int min_f, int mag_f) {
         mag_f == CWV_TEX_FILTER_POINT ? SDL_ScaleModeNearest
                                        : SDL_ScaleModeLinear);
 }
-void cwv_tex_free(void *tex) { if (tex) SDL_DestroyTexture((SDL_Texture *)tex); }
+void cwv_tex_free(void *tex) {
+    int i;
+    if (!tex) return;
+    for(i=0;i<CWV_WIIU_IMAGE_SHADOWS;i++) if(g_image_shadows[i].texture==(SDL_Texture *)tex) {
+        g_image_shadow_bytes -= (size_t)g_image_shadows[i].width *
+                                (size_t)g_image_shadows[i].height * 4u;
+        free(g_image_shadows[i].rgba);
+        memset(&g_image_shadows[i],0,sizeof(g_image_shadows[i]));
+        break;
+    }
+    SDL_DestroyTexture((SDL_Texture *)tex);
+}
 
 /* ---- fonts ---------------------------------------------------------- */
 /* The Wii U exposes no default font to homebrew, so the port bundles

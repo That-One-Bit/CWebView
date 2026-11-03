@@ -8,7 +8,7 @@
 
 #define RGBA8(r,g,b,a) ((((a)&0xFF)<<24) | (((b)&0xFF)<<16) | (((g)&0xFF)<<8) | ((r)&0xFF))
 
-typedef struct { int width, height; } vita2d_texture;
+typedef struct { int width, height; unsigned char *rgba; } vita2d_texture;
 typedef struct { int dummy; } vita2d_font;
 typedef struct { int dummy; } vita2d_pgf;
 

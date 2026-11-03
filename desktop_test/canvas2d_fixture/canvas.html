@@ -1,9 +1,11 @@
 <!doctype html><html><body>
-<canvas id="surface" width="32" height="64"></canvas>
+<canvas id="surface" width="32" height="96"></canvas>
 <canvas id="resize-check" width="4" height="4"></canvas>
+<canvas id="source" width="2" height="2"></canvas>
+<img id="canvas-image-source" src="data:image/bmp;base64,Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAAATCwAAEwsAAAAAAAAAAAAA/wAA////AAAAAP8A/wAAAA==">
 <script>
 var surface = document.getElementById("surface");
-if (surface.width !== 32 || surface.height !== 64) throw new Error("Canvas dimensions incorrect");
+if (surface.width !== 32 || surface.height !== 96) throw new Error("Canvas dimensions incorrect");
 var ctx = surface.getContext("2d");
 if (!ctx) throw new Error("Canvas 2D context missing");
 if (ctx.lineCap !== "butt" || ctx.lineJoin !== "miter" || ctx.miterLimit !== 10)
@@ -195,6 +197,45 @@ ctx.fillStyle = "#ff0000";
 ctx.fillRect(16, 58, 8, 6);
 ctx.restore();
 
+/* Linear/radial gradients are sampled into the RGBA backing store. */
+var linear = ctx.createLinearGradient(0, 0, 32, 0);
+linear.addColorStop(0, "#ff0000");
+linear.addColorStop(1, "#0000ff");
+ctx.fillStyle = linear;
+ctx.fillRect(0, 65, 32, 4);
+ctx.strokeStyle = linear; ctx.lineWidth = 2;
+ctx.beginPath(); ctx.moveTo(0, 70); ctx.lineTo(16, 70); ctx.lineTo(32, 70); ctx.stroke();
+var radial = ctx.createRadialGradient(20, 76, 0, 20, 76, 4);
+radial.addColorStop(0, "#00ff00");
+radial.addColorStop(1, "#000000");
+ctx.fillStyle = radial;
+ctx.fillRect(16, 72, 8, 8);
+/* The bundled 8x8 ASCII face is rasterized into canvas pixels. */
+ctx.font = "8px monospace";
+ctx.textAlign = "left";
+ctx.textBaseline = "alphabetic";
+ctx.fillStyle = "#ffffff";
+if (ctx.measureText("A").width !== 8) throw new Error("Canvas text measurement incorrect");
+ctx.fillText("A", 2, 92);
+ctx.strokeStyle = "#ff00ff";
+ctx.strokeText("A", 14, 92);
+ctx.font = "12px sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "top";
+ctx.save(); ctx.font = "16px monospace"; ctx.textAlign = "right"; ctx.textBaseline = "bottom"; ctx.restore();
+if (ctx.font !== "12px sans-serif" || ctx.textAlign !== "center" || ctx.textBaseline !== "top")
+    throw new Error("Canvas text state was not restored");
+/* drawImage copies another canvas into the same backing store. */
+var sourceCanvas = document.getElementById("source");
+var sourceContext = sourceCanvas.getContext("2d");
+sourceContext.fillStyle = "#aa5500";
+sourceContext.fillRect(0, 0, 2, 2);
+ctx.drawImage(sourceCanvas, 24, 90);
+ctx.drawImage(sourceCanvas, 0, 0, 2, 2, 26, 90, 2, 2);
+ctx.drawImage(sourceCanvas, 1, 1, 1, 1, 28, 90, 2, 2);
+/* HTMLImageElement source exercises the platform texture readback seam. */
+var imageElement = document.getElementById("canvas-image-source");
+if (!imageElement) throw new Error("HTML img id lookup failed");
+ctx.drawImage(imageElement, 24, 82, 4, 4);
+
 var resetCanvas = document.getElementById("resize-check");
 var resetContext = resetCanvas.getContext("2d");
 resetContext.fillStyle = "#00ff00";
@@ -211,7 +252,8 @@ if (resetCanvas.getContext("2d") !== resetContext ||
     resetContext.fillStyle !== "#000000" || resetContext.globalAlpha !== 1 ||
     resetContext.strokeStyle !== "#000000" || resetContext.lineWidth !== 1 ||
     resetContext.lineCap !== "butt" || resetContext.lineJoin !== "miter" ||
-    resetContext.miterLimit !== 10)
+    resetContext.miterLimit !== 10 || resetContext.font !== "10px sans-serif" ||
+    resetContext.textAlign !== "start" || resetContext.textBaseline !== "alphabetic")
     throw new Error("Canvas dimension assignment did not reset context state");
 resetContext.fillStyle = "#00ff00";
 resetContext.fillRect(2, 2, 1, 1);

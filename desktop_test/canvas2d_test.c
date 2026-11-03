@@ -226,6 +226,36 @@ int main(int argc, char **argv) {
             }
         }
         {
+            const unsigned char *linear_left = n->canvas_pixels + ((size_t)66 * n->canvas_width + 1u) * 4u;
+            const unsigned char *linear_right = n->canvas_pixels + ((size_t)66 * n->canvas_width + 30u) * 4u;
+            const unsigned char *stroke_gradient_left = n->canvas_pixels + ((size_t)70 * n->canvas_width + 4u) * 4u;
+            const unsigned char *stroke_gradient_right = n->canvas_pixels + ((size_t)70 * n->canvas_width + 28u) * 4u;
+            const unsigned char *radial_center = n->canvas_pixels + ((size_t)76 * n->canvas_width + 20u) * 4u;
+            const unsigned char *text_a = n->canvas_pixels + ((size_t)87 * n->canvas_width + 4u) * 4u;
+            const unsigned char *image_three_arg = n->canvas_pixels + ((size_t)90 * n->canvas_width + 24u) * 4u;
+            const unsigned char *image_five_arg = n->canvas_pixels + ((size_t)90 * n->canvas_width + 26u) * 4u;
+            const unsigned char *image_nine_arg = n->canvas_pixels + ((size_t)90 * n->canvas_width + 28u) * 4u;
+            const unsigned char *html_image_red = n->canvas_pixels + ((size_t)82 * n->canvas_width + 24u) * 4u;
+            const unsigned char *html_image_green = n->canvas_pixels + ((size_t)82 * n->canvas_width + 27u) * 4u;
+            if (linear_left[0] < 220 || linear_left[2] > 40 ||
+                linear_right[2] < 220 || linear_right[0] > 40 ||
+                stroke_gradient_left[0] < 150 || stroke_gradient_left[2] > 100 ||
+                stroke_gradient_right[2] < 150 || stroke_gradient_right[0] > 100 ||
+                radial_center[1] < 180 || radial_center[0] > 40 ||
+                text_a[3] != 255 || text_a[0] != 255 || text_a[1] != 255 ||
+                image_three_arg[0] != 0xaa || image_three_arg[1] != 0x55 || image_three_arg[3] != 255 ||
+                image_five_arg[0] != 0xaa || image_five_arg[1] != 0x55 || image_five_arg[3] != 255 ||
+                image_nine_arg[0] != 0xaa || image_nine_arg[1] != 0x55 || image_nine_arg[3] != 255 ||
+                html_image_red[0] != 255 || html_image_red[1] != 0 || html_image_red[2] != 0 || html_image_red[3] != 255 ||
+                html_image_green[0] != 0 || html_image_green[1] != 255 || html_image_green[2] != 0 || html_image_green[3] != 255) {
+                printf("FAIL: gradient/text pixels linear=%u,%u,%u radial=%u,%u,%u text=%u,%u,%u,%u\n",
+                       linear_left[0],linear_left[1],linear_left[2],
+                       radial_center[0],radial_center[1],radial_center[2],
+                       text_a[0],text_a[1],text_a[2],text_a[3]);
+                return 1;
+            }
+        }
+        {
             const unsigned char *repeat_context_pixel = n->canvas_pixels + 4u * 4u;
             if (repeat_context_pixel[0] != 0x12 || repeat_context_pixel[1] != 0x34 ||
                 repeat_context_pixel[2] != 0x56 || repeat_context_pixel[3] != 255) {
@@ -253,7 +283,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, transformed strokeRect/clearRect, line caps/joins, clipping paths, alpha, canvas-bound clipping, RGBA backing store)");
+    puts("Canvas 2D test: PASS (paths, transforms, caps/joins, clipping, gradients, bitmap text, drawImage, alpha, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;
 }

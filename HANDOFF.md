@@ -1,3 +1,12 @@
+## 2026-11-03 — Canvas gradients, text, and image drawing
+
+- Added `createLinearGradient()` and `createRadialGradient()` with `addColorStop()`. Software sampling is applied to fill paths/rectangles and stroke segments, retaining the RGBA backing-store pipeline and clip masks.
+- Added `fillText()`, `strokeText()`, and `measureText()` using the bundled shared 8×8 ASCII bitmap face. Added `font`, `textAlign`, and `textBaseline` context state and included it in save/restore and canvas resize reset. This is a portable first text implementation, not full font-family/Unicode/kerning support; font sizes use integer bitmap scaling.
+- Added `drawImage()` for DOM `<img>` and canvas element sources, with the 3-, 5-, and 9-argument forms. Canvas sources are copied directly; image textures are read back to RGBA using new Vita, Wii GX, Wii U SDL-surface shadow, and Windows platform seams. The Wii U keeps a bounded 32-entry RGBA shadow for decoded image textures (32 MiB total, 16 MiB per image, 4 megapixels) rather than relying on render-target support. `drawImage()` rejects source textures above 4 megapixels to bound temporary readback memory. The operation writes into the backing store, so subsequent Canvas commands layer above it. Nearest-neighbor sampling is used.
+- Fixed `<img id="...">` node ID retention in the shared HTML parser so DOM lookup can retrieve image elements for `drawImage()`.
+- Extended both desktop manifest fixtures with pixel assertions for linear/radial gradients, gradient strokes, bitmap text, and all `drawImage()` overloads using canvas and image-element sources. Extended the cross-platform smoke page with a data-URI BMP `<img>` source to exercise platform readback on hardware.
+- Physical Vita/Wii/Wii U validation remains necessary for texture readback. The Wii U SDL surface-shadow path, Wii GX tile layout, and Vita texture row stride should be verified with actual image elements. No native console SDK package or hardware run was performed in this environment.
+
 ## 2026-11-03 — Canvas stroke geometry and state
 
 - Added `lineCap` (`butt`, `square`, `round`), `lineJoin` (`miter`, `bevel`, `round`), and `miterLimit` to the opt-in Canvas 2D context. Stroke geometry now rasterizes cap extensions and join wedges; over-limit miters fall back to bevels. Dashed stroke segments use the selected cap style.

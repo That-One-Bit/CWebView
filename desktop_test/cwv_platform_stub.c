@@ -61,22 +61,41 @@ void *cwv_tex_load_cwi_buffer(const void *buf, unsigned long len) {
     if (!t) return NULL;
     t->width = 64;
     t->height = 64;
+    t->rgba = NULL;
     return t;
 }
 void *cwv_tex_load_bmp_buffer(const void *buf, unsigned long len) {
-    (void)len;
-    return vita2d_load_BMP_buffer(buf);
+    static const unsigned char test_pixels[16] = {
+        255,0,0,255, 0,255,0,255,
+        0,0,255,255, 255,255,255,255
+    };
+    vita2d_texture *texture;
+    const unsigned char *bytes=(const unsigned char *)buf;
+    if (!bytes || len < 8 || bytes[0] != 'B' || bytes[1] != 'M') return NULL;
+    texture=(vita2d_texture *)malloc(sizeof(*texture));
+    if (!texture) return NULL;
+    texture->rgba=(unsigned char *)malloc(sizeof(test_pixels));
+    if (!texture->rgba) { free(texture); return NULL; }
+    memcpy(texture->rgba,test_pixels,sizeof(test_pixels));
+    texture->width=2; texture->height=2;
+    return texture;
 }
 void *cwv_tex_load_rgba_buffer(const unsigned char *rgba, int width, int height) {
     vita2d_texture *t;
     if (!rgba || width <= 0 || height <= 0) return NULL;
     t = (vita2d_texture *)malloc(sizeof(vita2d_texture));
     if (!t) return NULL;
-    t->width = width; t->height = height;
+    t->width = width; t->height = height; t->rgba = NULL;
     return t;
 }
 int cwv_tex_update_rgba_buffer(void *tex, const unsigned char *rgba, int width, int height) {
     return tex != NULL && rgba != NULL && width > 0 && height > 0;
+}
+int cwv_tex_read_rgba_buffer(void *tex, unsigned char *rgba, int width, int height) {
+    vita2d_texture *texture=(vita2d_texture *)tex;
+    if (!texture || !texture->rgba || !rgba || texture->width!=width || texture->height!=height) return 0;
+    memcpy(rgba,texture->rgba,(size_t)width*(size_t)height*4u);
+    return 1;
 }
 int cwv_tex_width(void *tex)  { return vita2d_texture_get_width((vita2d_texture *)tex); }
 int cwv_tex_height(void *tex){ return vita2d_texture_get_height((vita2d_texture *)tex); }

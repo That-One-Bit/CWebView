@@ -93,6 +93,8 @@ void *cwv_tex_load_bmp_buffer(const void *buf, unsigned long len);
 void *cwv_tex_load_rgba_buffer(const unsigned char *rgba, int width, int height);
 /* Update an existing RGBA texture in place when its logical dimensions match. */
 int cwv_tex_update_rgba_buffer(void *tex, const unsigned char *rgba, int width, int height);
+/* Copy a decoded texture into tightly packed top-down RGBA8 pixels. */
+int cwv_tex_read_rgba_buffer(void *tex, unsigned char *rgba, int width, int height);
 void *cwv_tex_load_cwi_buffer(const void *buf, unsigned long len);   /* CWI
    (2026-10-05 (71)): decode the lossless native container (shared
    cwv_cwi.c) and upload the RGBA8 pixels - same seam as the BMP path. */

@@ -35,7 +35,7 @@ typedef struct SDL_Vertex {
     SDL_Color color;
     SDL_PointF tex_coord;
 } SDL_Vertex;
-struct SDL_Surface { int w, h; };
+struct SDL_Surface { int w, h, pitch; void *pixels; };
 typedef struct SDL_Surface SDL_Surface;
 
 enum {
@@ -119,6 +119,7 @@ int SDL_SetTextureScaleMode(SDL_Texture *t, int mode);
 #define SDL_PIXELFORMAT_RGBA32 0x16161804u
 #define SDL_TEXTUREACCESS_STATIC 1
 SDL_Texture *SDL_CreateTextureFromSurface(SDL_Renderer *r, SDL_Surface *s);
+SDL_Surface *SDL_ConvertSurfaceFormat(SDL_Surface *src, uint32_t fmt, uint32_t flags);
 SDL_Texture *SDL_CreateTexture(SDL_Renderer *r, uint32_t fmt, int access, int w, int h);
 int SDL_UpdateTexture(SDL_Texture *t, const void *rect, const void *pixels, int pitch);
 void SDL_DestroyTexture(SDL_Texture *t);

@@ -97,6 +97,19 @@ int cwv_tex_update_rgba_buffer(void *tex, const unsigned char *rgba, int w, int 
                rgba + (size_t)y * (size_t)w * 4u, (size_t)w * 4u);
     return 1;
 }
+int cwv_tex_read_rgba_buffer(void *tex, unsigned char *rgba, int w, int h) {
+    vita2d_texture *t = (vita2d_texture *)tex;
+    const unsigned char *src;
+    int tw, th, y;
+    if (!t || !rgba || w <= 0 || h <= 0) return 0;
+    tw = (int)vita2d_texture_get_width(t); th = (int)vita2d_texture_get_height(t);
+    if (w > tw || h > th) return 0;
+    src = (const unsigned char *)vita2d_texture_get_datap(t);
+    if (!src) return 0;
+    for (y=0;y<h;y++) memcpy(rgba+(size_t)y*w*4u,src+(size_t)y*tw*4u,(size_t)w*4u);
+    return 1;
+}
+
 void *cwv_tex_load_bmp_buffer(const void *buf, unsigned long len) {
     (void)len;
     return vita2d_load_BMP_buffer(buf);

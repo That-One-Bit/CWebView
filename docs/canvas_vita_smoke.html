@@ -15,9 +15,10 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
 <h1>CWebView Canvas 2D test</h1>
 <p>This page tests the current experimental Canvas 2D subset. Run it on each target platform; the scroll section is intentionally below the first viewport.</p>
 <canvas id="surface" width="300" height="150"></canvas>
+<img id="canvas-image-source" alt="Canvas image source" style="display:none" src="data:image/bmp;base64,Qk32AAAAAAAAADYAAAAoAAAACAAAAAgAAAABABgAAAAAAMAAAAATCwAAEwsAAAAAAAAAAAAA////////AAD/AAD/AP8AAP8A/wAA/wAA////////AAD/AAD/AP8AAP8A/wAA/wAA/wAA/wAA////////AAD/AAD/AP8AAP8A/wAA/wAA////////AAD/AAD/AP8AAP8AAP8AAP8A/wAA/wAA////////AAD/AAD/AP8AAP8A/wAA/wAA////////AAD/AAD/AAD/AAD/AP8AAP8A/wAA/wAA////////AAD/AAD/AP8AAP8A/wAA/wAA////////">
 <p id="status">TEST RUNNING: waiting for JavaScript...</p>
-<p>Expected image: colored rectangles, a translucent yellow block, a white cut-out, a white outlined rectangle, a purple filled triangle, cyan/yellow curved outlines, a rotated orange square, a dashed white line, and a small clipped green patch near the upper-right corner.</p>
-<p>Supported here: getContext("2d"), fillStyle, strokeStyle, lineWidth, globalAlpha, lineDashOffset, lineCap, lineJoin, miterLimit, fillRect, strokeRect, clearRect, beginPath, moveTo, lineTo, closePath, rect, clip, save, restore, fill, stroke, quadraticCurveTo, bezierCurveTo, arc, ellipse, translate, rotate, scale, transform, setTransform, resetTransform, getTransform, setLineDash, getLineDash.</p>
+<p>Expected image: colored rectangles, linear/radial gradients, bitmap text, a decoded image, a translucent yellow block, a white cut-out, a white outlined rectangle, a purple filled triangle, cyan/yellow curved outlines, a rotated orange square, a dashed white line, and a small clipped green patch near the upper-right corner.</p>
+<p>Supported here: getContext("2d"), linear/radial gradients, fillText/strokeText/measureText, drawImage, fillStyle, strokeStyle, lineWidth, globalAlpha, lineDashOffset, lineCap, lineJoin, miterLimit, fillRect, strokeRect, clearRect, beginPath, moveTo, lineTo, closePath, rect, clip, save, restore, fill, stroke, quadraticCurveTo, bezierCurveTo, arc, ellipse, translate, rotate, scale, transform, setTransform, resetTransform, getTransform, setLineDash, getLineDash.</p>
 <script>
 (function () {
     var status = document.getElementById("status");
@@ -68,6 +69,22 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
         ctx.quadraticCurveTo(72, 72, 126, 116);
         ctx.bezierCurveTo(146, 136, 164, 136, 184, 116);
         ctx.stroke();
+        /* Linear and radial gradients are rasterized into the canvas pixels. */
+        var linear = ctx.createLinearGradient(8, 0, 74, 0);
+        linear.addColorStop(0, "#ff1744"); linear.addColorStop(1, "#2979ff");
+        ctx.fillStyle = linear; ctx.fillRect(8, 72, 66, 12);
+        var radial = ctx.createRadialGradient(96, 78, 0, 96, 78, 12);
+        radial.addColorStop(0, "#ffffff"); radial.addColorStop(1, "#00bfa5");
+        ctx.fillStyle = radial; ctx.fillRect(82, 66, 28, 24);
+        /* Text uses the shared bundled 8x8 ASCII face. */
+        ctx.font = "16px sans-serif"; ctx.fillStyle = "#ffffff";
+        ctx.fillText("Canvas 2D", 120, 92);
+        if (ctx.measureText("Canvas 2D").width !== 144) {
+            status.textContent = "FAIL: Canvas text metrics mismatch."; return;
+        }
+        /* drawImage tests the platform texture-to-RGBA readback path. */
+        var imageSource = document.getElementById("canvas-image-source");
+        if (imageSource) ctx.drawImage(imageSource, 252, 104, 36, 36);
         /* rect() and save/restore of the supported style state. */
         ctx.fillStyle = "#ff8800";
         ctx.save();

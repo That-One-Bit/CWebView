@@ -1189,6 +1189,8 @@ static void tag_parse_img(TagCtx *c) {
         if (find_attr(q, gt, "style", style, sizeof(style))) style_apply(&n, style);
         find_attr(q, gt, "id", id, sizeof(id));
         find_attr(q, gt, "class", cls, sizeof(cls));
+        snprintf(n.id, sizeof(n.id), "%s", id);
+        snprintf(n.cls, sizeof(n.cls), "%s", cls);
         apply_rules(r, &n, id, cls, 0);
         /* Chrome sizing: an image with no width/height at all uses its
            INTRINSIC (real pixel) size; with only one side given the other
