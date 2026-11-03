@@ -20,7 +20,7 @@ The runtime checks both `<app-dir>/package.json` and `<app-dir>/web/package.json
 
 ## What the page tests
 
-The first canvas tests colored rectangles, alpha compositing, clearing, rectangle outlines, path filling, `rect()` and saved-state restoration, quadratic and cubic Bézier curves, circular and elliptical arcs, context identity, affine transforms, and dashed strokes. The second canvas is intentionally placed after a tall spacer and redraws continuously. Scroll through it and check that:
+The first canvas tests colored rectangles, alpha compositing, clearing, rectangle outlines, path filling, `rect()` and saved-state restoration, quadratic and cubic Bézier curves, circular and elliptical arcs, context identity, affine transforms (including transform restoration to identity), and dashed strokes (including `setLineDash()`/`getLineDash()`). The smoke page visually adds a rotated orange square and dashed white line. The second canvas is intentionally placed after a tall spacer and redraws continuously. Scroll through it and check that:
 
 - the canvas follows its normal document position rather than sticking to the screen;
 - partial visibility at the viewport edges does not produce jumps or obvious drawing outside the canvas;

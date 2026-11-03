@@ -111,8 +111,10 @@ if [ -n "$WIN_PACKAGE_JSON" ] && command -v python3 >/dev/null 2>&1; then
         case "$WIN_WEBAPP_DIR" in /*) : ;; *) WIN_WEBAPP_DIR="$(dirname "$WIN_PACKAGE_JSON")/$WIN_WEBAPP_DIR" ;; esac
 
         if [ "$META_EDIT_SAVE" -eq 1 ]; then
-          WIN_METADATA_SAVE_FIELDS="$(IFS=,; echo "${META_EDIT_FIELDS[*]}")"
-          WIN_METADATA_SAVE_FIELDS="$WIN_METADATA_SAVE_FIELDS"           python3 - "$WIN_PACKAGE_JSON" "$WIN_WEBPAGE" "$WIN_WEBAPP_DIR" <<'WIN_SAVE_PY'
+          # Persistence is explicitly opt-in. Pass only the selected keys to
+          # this writer process; no manifest key is written in build-only mode.
+          WIN_METADATA_SAVE_FIELDS="$(IFS=,; echo "${META_EDIT_FIELDS[*]}")" \
+            python3 - "$WIN_PACKAGE_JSON" "$WIN_WEBPAGE" "$WIN_WEBAPP_DIR" <<'WIN_SAVE_PY'
 import json,sys,os
 path,webpage,webapp_dir=sys.argv[1:4]
 try:
@@ -128,6 +130,8 @@ with open(path,'w',encoding='utf-8') as f:
     f.write('\n')
 print(f'Saved selected metadata to {path}')
 WIN_SAVE_PY
+        else
+          echo "Applying selected metadata edits to this build only; add /s to save them to package.json."
         fi
       fi
       ;;

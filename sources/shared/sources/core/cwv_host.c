@@ -41,31 +41,106 @@ static void set_error(CwvHost *h, const char *message)
     h->status = CWV_STATUS_ERROR;
 }
 
+/* Local URL under the configured app root -> physical path under the
+ * package root. app0:/ is normalized to that root before this conversion. */
+static int local_path_is_file(const char *path)
+{
+    int fd;
+    if (!path || cwv_file_size(path) < 0) return 0;
+    fd = cwv_file_open_read(path);
+    if (fd < 0) return 0;
+    {
+        unsigned char probe;
+        int read_result = cwv_file_read(fd, &probe, 1);
+        cwv_file_close(fd);
+        /* Opening a directory may succeed on desktop systems; reading it
+           as a regular file fails, which lets us try its index document. */
+        return read_result >= 0;
+    }
+}
+
+/* Resolve extensionless local routes just like the browser-facing entry
+ * resolver: exact file, .html, .htm, then directory index files. */
+static int resolve_local_page_path(const char *path, char *out, size_t cap)
+{
+    char candidate[1024];
+    const char *leaf, *dot;
+    size_t n, i;
+    static const char *suffixes[] = { ".html", ".htm", "/index.html", "/index.htm" };
+    if (!path || !out || cap == 0) return -1;
+    n = strlen(path);
+    if (n >= sizeof(candidate)) return -1;
+    memcpy(candidate, path, n + 1);
+    if (local_path_is_file(candidate)) {
+        if (n >= cap) return -1;
+        memcpy(out, candidate, n + 1);
+        return 0;
+    }
+    while (n && candidate[n - 1] == '/') candidate[--n] = 0;
+    leaf = strrchr(candidate, '/');
+    leaf = leaf ? leaf + 1 : candidate;
+    dot = strrchr(leaf, '.');
+    if (!dot || dot == leaf) {
+        for (i = 0; i < 2; i++) {
+            int written = snprintf(out, cap, "%s%s", candidate, suffixes[i]);
+            if (written >= 0 && (size_t)written < cap && local_path_is_file(out))
+                return 0;
+        }
+    }
+    for (i = 2; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+        int written = snprintf(out, cap, "%s%s", candidate, suffixes[i]);
+        if (written >= 0 && (size_t)written < cap && local_path_is_file(out))
+            return 0;
+    }
+    return -1;
+}
+
+/* app0:/ is accepted as a virtual app-root spelling on every port. On
+ * Vita it is the real mount; on Wii/Wii U/Windows it aliases that port's
+ * configured package root. file:///app0/... is accepted the same way. */
+static int normalize_app_root_url(const char *url, char *out, size_t cap)
+{
+    const char *root = cwv_platform_url_root();
+    const char *tail = NULL;
+    if (!url || !out || cap == 0) return -1;
+    if (strncmp(url, "app0:/", 6) == 0) tail = url + 6;
+    else if (strncmp(url, "app0:", 5) == 0 && url[5] == 0) tail = "";
+    else if (strncmp(url, "file:///app0/", 13) == 0) tail = url + 13;
+    else if (strcmp(url, "file:///app0") == 0) tail = "";
+    if (!tail) {
+        if (strlen(url) >= cap) return -1;
+        snprintf(out, cap, "%s", url);
+        return 0;
+    }
+    if (*tail) {
+        if (snprintf(out, cap, "%s/%s", root, tail) >= (int)cap) return -1;
+    } else if (snprintf(out, cap, "%s/", root) >= (int)cap) return -1;
+    return 0;
+}
+
 /* file:// URL under the app root -> physical path under the path root.
- * The root pair is per-console (see cwv_platform.h): app0: on Vita, the
- * folder the package sits in on Wii U and Wii.  Defaults keep Vita. */
+ * Query/fragment are discarded and extensionless HTML routes are resolved. */
 static int file_url_to_app_path(const char *url, char *out, size_t out_size)
 {
+    char normalized[1200], raw[1024];
     const char *url_root = cwv_platform_url_root();
-    const char *path_root = cwv_platform_path_root();
-    size_t rl = strlen(url_root), pl = strlen(path_root);
-    const char *path;
-    const char *end;
-    size_t len;
-    if (!url || !out || out_size == 0) return -1;
-    if (strncmp(url, url_root, rl) != 0 || url[rl] != '/') return -1;
-    path = url + rl + 1;   /* after the root's separator slash */
-
-    /* Query strings and fragments belong to the URL, not the console
-     * file path.  The renderer is intentionally allowed to receive URLs
-     * such as file:///app0/web/index.html?vita=1. */
+    const char *path, *end;
+    size_t rl = strlen(url_root), pl = strlen(cwv_platform_path_root()), len;
+    if (!url || !out || out_size == 0 ||
+        normalize_app_root_url(url, normalized, sizeof(normalized)) < 0)
+        return -1;
+    if (strncmp(normalized, url_root, rl) != 0 || normalized[rl] != '/') return -1;
+    path = normalized + rl + 1;
     end = strpbrk(path, "?#");
     len = end ? (size_t)(end - path) : strlen(path);
-    if (len + pl + 1 >= out_size) return -1;
-    memcpy(out, path_root, pl);
-    out[pl] = '/';
-    memcpy(out + pl + 1, path, len);
-    out[len + pl + 1] = '\0';
+    if (len + pl + 2 >= sizeof(raw)) return -1;
+    memcpy(raw, cwv_platform_path_root(), pl);
+    raw[pl] = '/';
+    memcpy(raw + pl + 1, path, len);
+    raw[pl + len + 1] = '\0';
+    if (resolve_local_page_path(raw, out, out_size) == 0) return 0;
+    if (strlen(raw) >= out_size) return -1;
+    strcpy(out, raw);
     return 0;
 }
 
@@ -75,11 +150,19 @@ static int resolve_local_href(const char *base_url, const char *href, char *out,
     size_t rl = strlen(url_root);
     char base[1024];
     char prefix[300];
+    char normalized_href[1200];
     char *dir;
     if (!href || !*href || !out || out_size == 0) return -1;
     if (strncmp(href, "http://", 7) == 0 || strncmp(href, "https://", 8) == 0) {
         snprintf(out, out_size, "%s", href);
         return 1;
+    }
+    if (normalize_app_root_url(href, normalized_href, sizeof(normalized_href)) < 0)
+        return -1;
+    href = normalized_href;
+    if (strncmp(href, "file:///", 8) == 0) {
+        snprintf(out, out_size, "%s", href);
+        return 0;
     }
     if (strncmp(href, url_root, rl) == 0 && href[rl] == '/') {
         snprintf(out, out_size, "%s", href);
@@ -294,7 +377,7 @@ static void html_metadata_parse(CwvHost *host,const char *url){
         if(resolve_local_href(url,icon_href,host->favicon_url,sizeof(host->favicon_url))<0)host->favicon_url[0]='\0';
     } else {
         char base[1024];
-        snprintf(base,sizeof(base),"%s",url);
+        snprintf(base,sizeof(base),"%.*s",(int)sizeof(base)-1,url);
         char *q=strpbrk(base,"?#");
         if(q)*q='\0';
         char *slash=strrchr(base,'/');
@@ -302,8 +385,10 @@ static void html_metadata_parse(CwvHost *host,const char *url){
             slash[1]='\0';
             const size_t suffix_len=sizeof("favicon.png")-1;
             size_t base_len=strlen(base);
-            if(base_len+suffix_len<sizeof(host->favicon_url))
-                snprintf(host->favicon_url,sizeof(host->favicon_url),"%sfavicon.png",base);
+            if(base_len+suffix_len<sizeof(host->favicon_url)){
+                memcpy(host->favicon_url,base,base_len);
+                memcpy(host->favicon_url+base_len,"favicon.png",suffix_len+1);
+            }
         }
     }
     free(buf);
@@ -353,13 +438,42 @@ int cwv_host_fetch_url(CwvHost *host, const char *url,
 
 int cwv_host_load(CwvHost *host, const char *url)
 {
-    char path[1024];
+    char path[1024], normalized_url[1024], canonical_url[1024];
+    const char *suffix, *path_root;
+    size_t root_len;
     int rc;
 
     if (!host || !url || !*url) return -1;
     if (host->status == CWV_STATUS_ERROR) return -2;
+    if (normalize_app_root_url(url, normalized_url, sizeof(normalized_url)) < 0)
+        return -1;
+    url = normalized_url;
+    suffix = strpbrk(url, "?#");
+    if (file_url_to_app_path(url, path, sizeof(path)) < 0) {
+        char msg[300];
+        snprintf(msg, sizeof(msg),
+                 "Only %s/... file URLs are supported by this backend.",
+                 cwv_platform_url_root());
+        set_error(host, msg);
+        return -3;
+    }
+    if (resolve_local_page_path(path, path, sizeof(path)) < 0 || cwv_file_size(path) < 0) {
+        snprintf(host->last_error, sizeof(host->last_error),
+                 "Web resource does not exist: %.*s",
+                 (int)(sizeof(host->last_error) - 30), path);
+        host->status = CWV_STATUS_ERROR;
+        return -4;
+    }
+    path_root = cwv_platform_path_root();
+    root_len = strlen(path_root);
+    if (strncmp(path, path_root, root_len) != 0 || path[root_len] != '/') return -3;
+    if (snprintf(canonical_url, sizeof(canonical_url), "%s/%s%s",
+                 cwv_platform_url_root(), path + root_len + 1, suffix ? suffix : "")
+        >= (int)sizeof(canonical_url)) return -3;
+    url = canonical_url;
 
-    snprintf(host->current_url, sizeof(host->current_url), "%s", url);
+    snprintf(host->current_url, sizeof(host->current_url), "%.*s",
+             (int)sizeof(host->current_url) - 1, url);
     html_metadata_parse(host, url);
     host->last_error[0] = '\0';
     host->navigation_requested = 0;
@@ -372,14 +486,6 @@ int cwv_host_load(CwvHost *host, const char *url)
                  cwv_platform_url_root());
         set_error(host, msg);
         return -3;
-    }
-
-    if (cwv_file_size(path) < 0) {
-        snprintf(host->last_error, sizeof(host->last_error),
-                 "Web resource does not exist: %.*s",
-                 (int)(sizeof(host->last_error) - 30), path);
-        host->status = CWV_STATUS_ERROR;
-        return -4;
     }
 
     /* Dispatch through the backend interface: the native renderer owns

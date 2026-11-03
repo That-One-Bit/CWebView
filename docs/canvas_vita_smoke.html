@@ -16,7 +16,7 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
 <p>This page tests the current experimental Canvas 2D subset. Run it on each target platform; the scroll section is intentionally below the first viewport.</p>
 <canvas id="surface" width="300" height="150"></canvas>
 <p id="status">TEST RUNNING: waiting for JavaScript...</p>
-<p>Expected image: colored rectangles, a translucent yellow block, a white cut-out, a white outlined rectangle, a purple filled triangle, and cyan/yellow curved outlines.</p>
+<p>Expected image: colored rectangles, a translucent yellow block, a white cut-out, a white outlined rectangle, a purple filled triangle, cyan/yellow curved outlines, a rotated orange square, and a dashed white line.</p>
 <p>Supported here: getContext("2d"), fillStyle, strokeStyle, lineWidth, globalAlpha, lineDashOffset, fillRect, strokeRect, clearRect, beginPath, moveTo, lineTo, closePath, rect, save, restore, fill, stroke, quadraticCurveTo, bezierCurveTo, arc, ellipse, translate, rotate, scale, transform, setTransform, resetTransform, getTransform, setLineDash, getLineDash.</p>
 <script>
 (function () {
@@ -77,11 +77,40 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
         ctx.beginPath();
         ctx.rect(204, 132, 36, 12);
         ctx.fill();
+        /* Affine transform smoke check: save/restore must preserve the
+           caller's state while the transformed fill is drawn in place. */
+        ctx.save();
+        ctx.translate(264, 112);
+        ctx.rotate(0.35);
+        ctx.fillStyle = "#ff8800";
+        ctx.fillRect(-10, -8, 20, 16);
+        ctx.restore();
+        var matrix = ctx.getTransform();
+        if (!matrix || matrix.a !== 1 || matrix.d !== 1 || matrix.e !== 0 || matrix.f !== 0) {
+            status.textContent = "FAIL: transform state was not restored to identity.";
+            return;
+        }
+        /* Dashed stroke smoke check, including the copied pattern getter. */
+        ctx.setLineDash([7, 4]);
+        ctx.lineDashOffset = 2;
+        var dash = ctx.getLineDash();
+        if (!dash || dash.length !== 2 || dash[0] !== 7 || dash[1] !== 4) {
+            status.textContent = "FAIL: setLineDash/getLineDash state mismatch.";
+            return;
+        }
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(18, 144);
+        ctx.lineTo(188, 144);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineDashOffset = 0;
         if (canvas.getContext("2d") !== ctx) {
             status.textContent = "FAIL: repeated getContext did not return the same context.";
             return;
         }
-        status.textContent = "Canvas path API calls completed. Check the triangle, circle, ellipse, curved line, colored shapes, and cut-out; then inspect CWV.log for the beta-enable-canvas message.";
+        status.textContent = "Canvas 2D smoke checks passed. Visually check the rotated square and dashed line, then inspect CWV.log for beta-enable-canvas.";
     } catch (e) {
         status.textContent = "FAIL: JavaScript exception: " + String(e);
     }

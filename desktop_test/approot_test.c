@@ -8,16 +8,19 @@
  * Wii U load their content from the folder the PACKAGE sits in
  * (.../exampledir/s.rpx -> .../exampledir/web/).  This gate proves:
  *   1. the defaults keep the exact Vita behavior (nothing regressed),
- *   2. a custom root loads its own URLs AND rejects app0-style ones,
- *   3. site-rooted, relative, query-carrying and traversal hrefs stay
+ *   2. a custom root loads its own URLs and accepts app0:/ as a virtual
+ *      alias for that configured root,
+ *   3. extensionless files/directories resolve to conventional HTML files,
+ *   4. site-rooted, relative, query-carrying and traversal hrefs stay
  *      inside the configured root,
- *   4. switching back restores the Vita layout.
+ *   5. switching back restores the Vita layout.
  * The stub platform maps both "app0:/" and the test's Wii-style root
  * onto ./testdata, so both roots open the same fixture files.
  */
 #include <stdio.h>
 #include <string.h>
 
+#include "core/cwv_host.h"
 #include "core/cwv_backend.h"
 #include "core/cwv_renderer.h"
 #include "core/cwv_platform.h"
@@ -38,6 +41,7 @@ static int load_url(CwvBackend *b, const char *url)
 int main(void)
 {
     CwvBackend b;
+    CwvHost *host;
     char out[1024];
 
     /* ---- 1. defaults = the Vita layout, unchanged ------------------ */
@@ -50,6 +54,19 @@ int main(void)
     CHECK(b.ops->initialize(&b, 960, 544) == 0, "backend initializes");
     CHECK(load_url(&b, "file:///app0/basic.html") == 0,
           "default root loads file:///app0/basic.html");
+    CHECK(load_url(&b, "file:///app0/index") == 0,
+          "extensionless page resolves to index.html");
+    CHECK(load_url(&b, "file:///app0/nested") == 0,
+          "extensionless directory resolves to nested/index.html");
+    CHECK(load_url(&b, "app0:/web/index") == 0,
+          "app0:/ URL spelling resolves against the active app root");
+    host = cwv_host_create(960, 544);
+    CHECK(host != NULL, "host initializes for application URL routing");
+    CHECK(cwv_host_load(host, "app0:/web/index") == 0,
+          "host navigation accepts app0:/ and extensionless page URLs");
+    CHECK(strcmp(cwv_host_current_url(host), "file:///app0/web/index.html") == 0,
+          "host stores the resolved HTML URL as the navigation base");
+    cwv_host_destroy(host);
 
     /* ---- 2. the Wii-style root: folder the package sits in ---------- */
     /* .../exampledir/s.rpx -> .../exampledir/web/: the URL names the
@@ -62,9 +79,20 @@ int main(void)
 
     CHECK(load_url(&b, "file:///sd:/apps/cwebview/basic.html") == 0,
           "package-folder root loads its own web content");
-    CHECK(load_url(&b, "file:///app0/basic.html") ==
-          CWV_BACKEND_NOT_IMPLEMENTED,
-          "app0-style URLs are rejected outside Vita (app0 is Vita-only)");
+    CHECK(load_url(&b, "file:///sd:/apps/cwebview/index") == 0,
+          "package-folder root resolves extensionless HTML pages");
+    CHECK(load_url(&b, "app0:/web/index") == 0,
+          "app0:/ spelling aliases the configured package root on non-Vita ports");
+    host = cwv_host_create(960, 544);
+    CHECK(host != NULL, "host initializes with the custom package root");
+    CHECK(cwv_host_load(host, "app0:/web/index") == 0,
+          "host navigation resolves app0:/ on a non-Vita package root");
+    CHECK(strcmp(cwv_host_current_url(host),
+                 "file:///sd:/apps/cwebview/web/index.html") == 0,
+          "custom-root navigation stores the canonical page URL");
+    cwv_host_destroy(host);
+    CHECK(load_url(&b, "file:///app0/basic.html") == 0,
+          "file:///app0 URL spelling aliases the configured app root");
 
     /* ---- 3. href resolution stays inside the configured root --------- */
     resolve_url("file:///sd:/apps/cwebview/web/page.html", "/style.css",
@@ -79,6 +107,14 @@ int main(void)
                 out, sizeof(out));
     CHECK(strcmp(out, "file:///sd:/apps/cwebview/web/a.png") == 0,
           "query strings never reach the file layer");
+    resolve_url("file:///sd:/apps/cwebview/web/page.html", "app0:/web/index",
+                out, sizeof(out));
+    CHECK(strcmp(out, "file:///sd:/apps/cwebview/web/index") == 0,
+          "app0:/ reference normalizes to the configured app URL root");
+    resolve_url("file:///sd:/apps/cwebview/web/page.html", "file:///app0/web/index",
+                out, sizeof(out));
+    CHECK(strcmp(out, "file:///sd:/apps/cwebview/web/index") == 0,
+          "file:///app0 reference normalizes to the configured app URL root");
     resolve_url("file:///sd:/apps/cwebview/web/page.html", "../outside.css",
                 out, sizeof(out));
     CHECK(strcmp(out, "file:///sd:/apps/cwebview/outside.css") == 0,

@@ -41,13 +41,12 @@ typedef unsigned short cwv_utf16;
  *   Vita (default): file:///app0  <->  app0:        (the VPK mount)
  *   Wii U:           the folder the rpx sits in (web/ lives next to it)
  *   Wii:             the folder boot.dol sits in (web/ lives next to it)
- * app0: is a REAL Vita device and stays Vita-only.  The Wii and Wii U
- * run from SD cards, so their URLs name the folder the package is in
- * (e.g. file:///sd:/apps/cwebview) - the URL bar stays honest, and the
- * web content is a plain folder next to the package, never packaged
- * into the rpx/.wuhb itself.  Web content lives at <root>/web on every
- * console.  Ports call the setter once at boot; the defaults keep the
- * Vita layout, so Vita and the desktop stubs are unchanged. */
+ * app0: is the real Vita mount. The shared URL resolver also accepts
+ * app0:/... as a virtual app-root alias on other ports; those ports map it
+ * to their configured package folder (e.g. file:///sd:/apps/cwebview).
+ * Wii/Wii U web content remains a plain folder beside the package, not
+ * embedded in the RPX/WUHB. Web content lives at <root>/web on every
+ * console. Ports call the setter once at boot; defaults keep Vita layout. */
 void        cwv_platform_set_app_root(const char *url_root, const char *path_root);
 const char *cwv_platform_url_root(void);   /* "file:///app0" (no trailing /) */
 const char *cwv_platform_path_root(void);

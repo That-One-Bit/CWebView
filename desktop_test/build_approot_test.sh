@@ -10,6 +10,20 @@ gcc -std=gnu11 -O1 -Wall -I stubs -I ../sources/shared/sources \
     -DCWV_APP_DATA_DIR='"CWV00001"' \
     approot_test.c stub_impl.c \
     ../sources/shared/sources/core/cwv_backend.c \
+    ../sources/shared/sources/core/cwv_host.c \
+    ../sources/shared/sources/web/typescript/cwv_ts_core.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2015_core.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2015_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2016_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2017_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2018_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2019_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2020_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2021_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2022_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2023_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es2024_lib.c \
+    ../sources/shared/sources/web/js/modern/cwv_es_editions.c \
     cwv_platform_stub.c \
     ../sources/shared/sources/core/cwv_broken_image.c \
     ../sources/shared/sources/web/css/cwv_css.c \

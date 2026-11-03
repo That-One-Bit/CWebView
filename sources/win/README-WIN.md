@@ -133,7 +133,15 @@ executable. Each output contains `web/` and `cwmenu/`; the staged web
 `package.json` retains the runtime `cwv-args` opt-in. Entry points may be
 written as web-relative paths or device-style paths such as
 `app0:/web/index`; extensionless paths resolve to `.html`, `.htm`, or an
-`index.html`/`index.htm` inside a directory.
+`index.html`/`index.htm` inside a directory. The running app uses the same
+URL resolution behavior: `app0:/...` is an alias for the active package root,
+and extensionless local navigation resolves to HTML files or directory
+index pages on every platform.
+
+Interactive metadata edits are temporary by default. For example,
+`n -webpage` changes only the current build; append `/s` (`n -webpage /s`)
+to persist the selected key to `package.json`. `/p` explicitly keeps edits
+build-only. Accepting the manifest with `Y` or using `-y` never writes it.
 
 The desktop gate `desktop_test/build_win_gate.sh` cross-builds the available selected architectures and
 verifies each PE's machine type; it SKIPs cleanly on machines without

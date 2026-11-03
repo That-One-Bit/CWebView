@@ -136,35 +136,125 @@ void cwv_platform_set_app_root(const char *url_root, const char *path_root)
 const char *cwv_platform_url_root(void)   { return g_app_url_root; }
 const char *cwv_platform_path_root(void) { return g_app_path_root; }
 
-/* URL under the app root -> physical path under the path root
- * (query/fragment kept; callers that must not carry one strip it).
- * 0 = converted, -1 = outside the root or too long. */
+/* URL under the app root -> physical path under the path root. Query and
+ * fragment suffixes are stripped before file lookup. */
+static int local_path_is_file(const char *path)
+{
+    int fd;
+    if (!path || cwv_file_size(path) < 0) return 0;
+    fd = cwv_file_open_read(path);
+    if (fd < 0) return 0;
+    {
+        unsigned char probe;
+        int read_result = cwv_file_read(fd, &probe, 1);
+        cwv_file_close(fd);
+        /* Opening a directory may succeed on desktop systems; reading it
+           as a regular file fails, which lets us try its index document. */
+        return read_result >= 0;
+    }
+}
+
+/* Resolve a local page path the same way on every platform.  The browser
+ * normally receives a fully-qualified filename, but homebrew app URLs often
+ * omit the suffix (app0:/web/index) or name a directory.  Probe the exact
+ * path first, then the conventional HTML entry names. */
+static int resolve_local_page_path(const char *path, char *out, size_t cap)
+{
+    char candidate[1024];
+    const char *leaf;
+    const char *dot;
+    size_t n;
+    static const char *suffixes[] = { ".html", ".htm", "/index.html", "/index.htm" };
+    size_t i;
+    if (!path || !out || cap == 0) return -1;
+    n = strlen(path);
+    if (n >= sizeof(candidate)) return -1;
+    memcpy(candidate, path, n + 1);
+    if (local_path_is_file(candidate)) {
+        if (n >= cap) return -1;
+        memcpy(out, candidate, n + 1);
+        return 0;
+    }
+    while (n > 0 && candidate[n - 1] == '/') candidate[--n] = 0;
+    leaf = strrchr(candidate, '/');
+    leaf = leaf ? leaf + 1 : candidate;
+    dot = strrchr(leaf, '.');
+    /* Only append an extension when the final component has none. A
+       directory may itself contain dots, so always probe its index file. */
+    if (!dot || dot == leaf) {
+        for (i = 0; i < 2; i++) {
+            int written = snprintf(out, cap, "%s%s", candidate, suffixes[i]);
+            if (written >= 0 && (size_t)written < cap && local_path_is_file(out))
+                return 0;
+        }
+    }
+    for (i = 2; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+        int written = snprintf(out, cap, "%s%s", candidate, suffixes[i]);
+        if (written >= 0 && (size_t)written < cap && local_path_is_file(out))
+            return 0;
+    }
+    return -1;
+}
+
+static int normalize_app_root_url(const char *url, char *out, size_t cap)
+{
+    const char *root = cwv_platform_url_root();
+    const char *tail = NULL;
+    if (!url || !out || cap == 0) return -1;
+    if (strncmp(url, "app0:/", 6) == 0) tail = url + 6;
+    else if (strcmp(url, "app0:") == 0) tail = "";
+    else if (strncmp(url, "file:///app0/", 13) == 0) tail = url + 13;
+    else if (strcmp(url, "file:///app0") == 0) tail = "";
+    if (!tail) {
+        if (strlen(url) >= cap) return -1;
+        snprintf(out, cap, "%s", url);
+        return 0;
+    }
+    if (*tail) {
+        if (snprintf(out, cap, "%s/%s", root, tail) >= (int)cap) return -1;
+    } else if (snprintf(out, cap, "%s/", root) >= (int)cap) return -1;
+    return 0;
+}
+
 static int app_url_to_path(const char *url, char *out, size_t cap)
 {
+    char normalized[1200];
     const char *url_root = cwv_platform_url_root();
     size_t rl = strlen(url_root);
-    if (!url || strncmp(url, url_root, rl) != 0 || url[rl] != '/') return -1;
-    if (snprintf(out, cap, "%s%s", cwv_platform_path_root(), url + rl) >= (int)cap)
+    char raw[1024];
+    const char *end;
+    size_t len;
+    if (!url || normalize_app_root_url(url, normalized, sizeof(normalized)) < 0)
         return -1;
+    url = normalized;
+    if (strncmp(url, url_root, rl) != 0 || url[rl] != '/') return -1;
+    end = strpbrk(url + rl + 1, "?#");
+    len = end ? (size_t)(end - (url + rl + 1)) : strlen(url + rl + 1);
+    if (len + strlen(cwv_platform_path_root()) + 2 >= sizeof(raw)) return -1;
+    snprintf(raw, sizeof(raw), "%s/%.*s", cwv_platform_path_root(), (int)len,
+             url + rl + 1);
     /* Percent-decode the local path like a browser (Chrome on a file:
-       URL): "my%20icon.png" opens "my icon.png".  Only valid %XX escapes
-       are rewritten; a stray '%' is copied verbatim (2026-10-05 (66)). */
+       URL): "my%20icon.png" opens "my icon.png". */
     {
         static const char hexdig[] = "0123456789ABCDEF";
-        char *w = out;
-        for (const char *p = out; *p; p++) {
+        char decoded[1024];
+        char *w = decoded;
+        const char *p;
+        for (p = raw; *p && (size_t)(w - decoded) + 1 < sizeof(decoded); p++) {
             if (p[0] == '%' && p[1] && p[2]) {
                 const char *hi = strchr(hexdig, toupper((unsigned char)p[1]));
                 const char *lo = strchr(hexdig, toupper((unsigned char)p[2]));
-                if (hi && lo && w - out < (ptrdiff_t)cap - 1) {
+                if (hi && lo) {
                     *w++ = (char)(((hi - hexdig) << 4) | (lo - hexdig));
                     p += 2;
                     continue;
                 }
             }
-            if (w - out < (ptrdiff_t)cap - 1) *w++ = *p;
+            *w++ = *p;
         }
         *w = 0;
+        if (strlen(decoded) >= cap) return -1;
+        strcpy(out, decoded);
     }
     return 0;
 }
@@ -407,8 +497,20 @@ static void base_dir(const char *url, char *out, size_t cap) {
 
 /* Resolve a possibly-relative URL (href/src) against the page's base URL. */
 void resolve_url(const char *base, const char *ref, char *out, size_t cap) {
+    char normalized_ref[1200];
     if (!ref || !*ref) { out[0] = 0; return; }
     if (is_url(ref)) { snprintf(out, cap, "%s", ref); return; }
+    if (normalize_app_root_url(ref, normalized_ref, sizeof(normalized_ref)) < 0) {
+        out[0] = 0;
+        return;
+    }
+    ref = normalized_ref;
+    /* A file URL is already absolute. The loader will reject a URL outside
+       the configured package root instead of treating it as a relative URL. */
+    if (ci_ncmp(ref, "file:///", 8) == 0) {
+        snprintf(out, cap, "%s", ref);
+        return;
+    }
     /* data: URLs are self-contained - never joined against the page
        directory (Chrome parity, 2026-10-05 (66)). */
     if (ci_ncmp(ref, "data:", 5) == 0) { snprintf(out, cap, "%s", ref); return; }
@@ -3152,13 +3254,17 @@ static int backend_init(CwvBackend *backend, int width, int height) {
  * the host can fall back to another engine. */
 static int backend_load(CwvBackend *backend, const char *url) {
     CwvRenderer *r = backend->userdata;
+    char normalized_url[1200];
     if (!r || !url) return -1;
+    if (normalize_app_root_url(url, normalized_url, sizeof(normalized_url)) < 0)
+        return -1;
+    url = normalized_url;
     cwv_args_load_for_app(r->runtime_log);
     r->pending_navigation[0] = 0;
     r->pending_target[0] = 0;
 
-    /* Local pages live under the app root (app0: on Vita; the folder
-       the package sits in on Wii U and Wii - see cwv_platform.h).
+    /* Local pages live under the configured app root (app0: on Vita; the
+       package folder on Wii U/Wii/Windows - see cwv_platform.h).
        Full-prefix compare with a fresh slice: keeping the separator
        slash would double it (the app0://<page> bug fixed in (27)). */
     const char *url_root = cwv_platform_url_root();
@@ -3166,16 +3272,11 @@ static int backend_load(CwvBackend *backend, const char *url) {
     if (strncmp(url, url_root, rl) != 0 || url[rl] != '/')
         return CWV_BACKEND_NOT_IMPLEMENTED;
 
-    const char *resource = url + rl + 1;   /* after the root's slash */
     char path[1024];
-    const char *end = strpbrk(resource, "?#");
-    size_t len = end ? (size_t)(end - resource) : strlen(resource);
-    size_t pl = strlen(cwv_platform_path_root());
-    if (len + pl + 1 >= sizeof(path)) return -2;
-    memcpy(path, cwv_platform_path_root(), pl);
-    path[pl] = '/';
-    memcpy(path + pl + 1, resource, len);
-    path[len + pl + 1] = 0;
+    if (app_url_to_path(url, path, sizeof(path)) != 0) return -2;
+    if (!local_path_is_file(path) &&
+        resolve_local_page_path(path, path, sizeof(path)) != 0)
+        return -3;
 
     free(r->html);
     r->html = NULL;
@@ -3202,7 +3303,7 @@ static int backend_load(CwvBackend *backend, const char *url) {
     for (int i = 0; i < r->font_count; i++)
         if (r->fonts[i].font) cwv_font_free(r->fonts[i].font);
     if (load_file(path, &r->html) < 0) return -3;
-    snprintf(r->url, sizeof(r->url), "%s", url);
+    snprintf(r->url, sizeof(r->url), "%.*s", (int)sizeof(r->url) - 1, url);
     base_dir(url, r->base_url, sizeof(r->base_url));
     r->rule_count = 0;
     r->font_count = 0;
