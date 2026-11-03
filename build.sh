@@ -52,7 +52,7 @@ Usage: ./build.sh [target] [extra args...]
   extra args pass through to the chosen build script
   (e.g. -y, --debug for vita).
 
-  init: scaffold a new app - creates/updates webapp/package.json,
+  init: scaffold a new app - creates/updates webapp/package.jsonc,
         asking about every key (Enter keeps the shown default).
         With -y it writes all defaults without asking.
 USAGE
@@ -65,8 +65,11 @@ init_app() {
   command -v python3 >/dev/null 2>&1 || { cwv_err "init needs python3 (JSON read/write)."; exit 1; }
   [[ -t 0 ]] || auto_yes=1   # no terminal: write defaults silently
 
-  local pj="$ROOT/webapp/package.json"
-  [[ -f "$pj" ]] && cwv_head "Existing manifest found - Enter keeps the current value."
+  local pj="$ROOT/webapp/package.jsonc"
+  local legacy_pj="$ROOT/webapp/package.json"
+  local source_pj="$pj"
+  [[ -f "$source_pj" || ! -f "$legacy_pj" ]] || source_pj="$legacy_pj"
+  [[ -f "$source_pj" ]] && cwv_head "Existing manifest found - Enter keeps the current value."
 
   ask() {  # ask VAR "Prompt" "default"  -> sets REPLY_VALUE
     local __var="$1" __prompt="$2" __def="$3" __reply=""
@@ -86,7 +89,7 @@ init_app() {
   }
 
   echo; cwv_head "Common keys"
-  ask  APP_NAME        "App name"                     "$(python3 -c 'import json;print(json.load(open("webapp/package.json")).get("name","My CWebView App"))' 2>/dev/null || echo 'My CWebView App')"
+  ask  APP_NAME        "App name"                     "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1],encoding="utf-8")).get("name","My CWebView App"))' "$source_pj" 2>/dev/null || echo 'My CWebView App')"
   ask  APP_SHORT       "Shorthand (3-4 letters)"      "CWV"
   ask  APP_VERSION     "Version"                      "00.10"
   ask  APP_AUTHOR      "Author"                       "Me"
@@ -122,7 +125,7 @@ init_app() {
   ask_bool F_DEBUG    "Vita debug build"     false
 
   if [[ $auto_yes -eq 0 ]]; then
-    echo; read -r -p "Write webapp/package.json now? [Y/n] " ok || ok=y
+    echo; read -r -p "Write webapp/package.jsonc now? [Y/n] " ok || ok=y
     [[ "${ok:-Y}" == [Nn]* ]] && { cwv_warn "init cancelled - nothing written."; exit 0; }
   fi
 
@@ -138,22 +141,22 @@ init_app() {
 </html>
 HTML
 
-  python3 - "$pj" "$APP_NAME" "$APP_SHORT" "$APP_VERSION" "$APP_AUTHOR" \
+  python3 - "$pj" "$source_pj" "$APP_NAME" "$APP_SHORT" "$APP_VERSION" "$APP_AUTHOR" \
               "$APP_TARGET" "$APP_DESC" "$APP_PAGE" "$APP_DIR" "$APP_ICON" \
               "$V_TITLEID" "$V_ICON" "$V_WALL" "$V_LOGO" "$V_TEMPLATE" \
               "$V_STORAGE" "$V_LAUNCH" "$V_SFOVER" "$W_ICON" "$W_CURSOR" \
               "$U_ICON" "$U_CURSOR" \
               "$F_CURSOR" "$F_ZOOM" "$F_SCROLL" "$F_DEVTOOLS" "$F_HISTORY" "$F_DEBUG" "$CWV_ARGS" <<'PY'
 import json, os, sys
-pj, name, short, ver, author, target, desc, page, adir, icon, \
+pj, source_pj, name, short, ver, author, target, desc, page, adir, icon, \
     v_tid, v_icon, v_wall, v_logo, v_tpl, v_store, v_launch, v_sfover, \
     w_icon, w_cursor, u_icon, u_cursor, f_cur, f_zoom, f_scroll, f_dev, f_hist, f_dbg, cwv_args = sys.argv[1:]
 
 def feat(x): return x == "true"
 
 data = {}
-if os.path.exists(pj):
-    try: data = json.load(open(pj, encoding="utf-8"))
+if os.path.exists(source_pj):
+    try: data = json.load(open(source_pj, encoding="utf-8"))
     except Exception as e: sys.exit(f"cannot parse existing {pj}: {e}")
 data.setdefault("$schema", "./cwebview.schema.json")
 data.update({"name": name, "shorthand": short, "version": ver, "author": author,

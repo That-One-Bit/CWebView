@@ -15,7 +15,7 @@ wiiu_ok()   { cwv_ok "$@"; }
 # engine + wiiu platform + app loop into RPX + WUHB with the same
 # progressive "[ NN%]" output style as build-vita.sh.
 #
-# WEBAPP MANIFEST: a package.json next to the webapp (or the project
+# WEBAPP MANIFEST: a package.jsonc (or legacy package.json) next to the webapp (or the project
 # root) is shown and applied like build-vita.sh does - keys live under
 # "wiiu" (top-level name/version/author and the common aliases count
 # too, so one manifest can serve both consoles).  Interactive runs can
@@ -38,7 +38,7 @@ done
 # Build tools and the devkitPro toolchain are developer-managed.  This
 # script never installs host packages or SDK components.
 
-# --- webapp manifest (package.json) - the build-vita.sh UX ------------
+# --- webapp manifest (package.jsonc; legacy package.json supported) - the build-vita.sh UX ------------
 # Defaults mirror sources/wiiu/meta.xml (the fallback template when
 # python3 is unavailable), so a manifest-less build is unchanged.
 WIIU_NAME="CWebView"
@@ -52,7 +52,7 @@ WIIU_WEBPAGE="index.html"
 json_get() {
   # json_get FILE KEY - prints the value from the manifest's "wiiu"
   # object, falling back to the common top-level aliases (a shared
-  # package.json works for both consoles).  Empty output = not set.
+  # package.jsonc works for both consoles (legacy package.json is supported).  Empty output = not set.
   local file="$1" key="$2"
   python3 -c 'import json,sys
 p,k=sys.argv[1:]
@@ -87,7 +87,7 @@ PY
 
 PACKAGE_JSON="${WIIU_PACKAGE_JSON:-}"
 if [[ -z "$PACKAGE_JSON" ]]; then
-  for candidate in "$ROOT/webapp/package.json" "$ROOT/web/package.json" "$ROOT/package.json"; do
+  for candidate in "$ROOT/webapp/package.jsonc" "$ROOT/web/package.jsonc" "$ROOT/package.jsonc" "$ROOT/webapp/package.json" "$ROOT/web/package.json" "$ROOT/package.json"; do
     [[ -f "$candidate" ]] && PACKAGE_JSON="$candidate" && break
   done
 fi
@@ -154,7 +154,7 @@ if [[ -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" ]] && command -v python3 >/dev/nu
     n*|N*)
       # Selective metadata mode (same grammar as build-vita.sh):
       # `n -name -version /s` edits only the flagged fields; /s writes
-      # them back to package.json, /p means do not persist them.
+      # them back to package.jsonc (or legacy package.json), /p means do not persist them.
       META_EDIT_SAVE=0
       META_EDIT_FIELDS=()
       read -r -a META_ARGS <<< "${use_meta#?}"
@@ -231,7 +231,7 @@ PY
 fi
 
 # Resolve the selected content root before normalizing routes. Wii U's
-# runtime reads webpage from web/package.json, so the staged value must be
+# runtime reads webpage from web/package.jsonc (or legacy web/package.json), so the staged value must be
 # package-relative (for example index.html), not app0:/web/index.
 WIIU_ENTRY_WEBROOT="${CWV_WEBAPP_OVERRIDE:-${WEBAPP_OVERRIDE:-${CWV_WEBAPP:-${WIIU_WEBAPP:-}}}}"
 if [[ -z "$WIIU_ENTRY_WEBROOT" ]]; then
@@ -300,7 +300,7 @@ echo "[wiiu] building the full app (shared engine + wiiu platform + app loop)...
 
 CFLAGS="-O2 -g -Wall $WUT_INC -I$ROOT/sources/shared/sources -I$ROOT/sources/shared/sources/core -I$ROOT/sources/wiiu -I/opt/devkitpro/portlibs/wiiu/include/SDL2 -DCWV_WIIU_WEBPAGE=\"$WIIU_APP0_WEBPAGE\""
 
-# Project feature keys (2026-09-23 (39)): package.json wiiu.{cursor,zoom,
+# Project feature keys (2026-09-23 (39)): package.jsonc wiiu.{cursor,zoom,
 # scroll,devtools,history} = false disables that feature at COMPILE time
 # (cwv_project.h).  Absent/true = enabled; only the explicit-off key gets a
 # define, so the default build stays define-clean.
@@ -593,7 +593,7 @@ cp -r "$WEBAPP" "$APP/web"
 # already removed the console metadata folders.
 # shellcheck disable=SC1091
 source "$ROOT/tools/optimize_web.sh" && optimize_web "$WEBAPP" "$APP/web" wiiu
-cwv_stage_cwv_args "$APP/web" "$PACKAGE_JSON" "$WEBAPP/package.json" "$(dirname "$WEBAPP")/package.json"
+cwv_stage_cwv_args "$APP/web" "$PACKAGE_JSON" "$WEBAPP/package.jsonc" "$(dirname "$WEBAPP")/package.jsonc" "$WEBAPP/package.json" "$(dirname "$WEBAPP")/package.json"
 cwv_stage_webpage "$APP/web" "$WIIU_WEBPAGE"
 # Console-specific packaging images (webapp/vita, webapp/wiiu, webapp/wii -
 # icon/wallpaper/start-logo) are consumed at BUILD time only (meta.xml icon

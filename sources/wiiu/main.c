@@ -156,9 +156,9 @@ extern void cwv_wiiu_fit_pointer(int *x, int *y);   /* device -> virtual px */
 
 /* ---- dynamic entry page (2026-09-21 (28)) ----------------------------
  * The entry page is NOT baked into the RPX anymore: the webapp's own
- * manifest - web/package.json, shipped INSIDE the web content - names
+ * manifest - web/package.jsonc, shipped INSIDE the web content - names
  * it via the same "webpage" field the build scripts read (see
- * webapp/package.json / cwebview.schema.json).  Reading it at RUNTIME
+ * webapp/package.jsonc / cwebview.schema.json).  Reading it at RUNTIME
  * means repointing the entry page is a content edit (edit the manifest
  * on the SD card / re-pack the WUHB web/ folder only) - no rebuild of
  * the RPX itself.  Precedence: argv[1] > manifest > compile-time
@@ -179,9 +179,14 @@ static int wiiu_ci_find(const char *hay, const char *needle)
 static int wiiu_manifest_webpage(char *out, size_t cap)
 {
     char manifest[400];
-    snprintf(manifest, sizeof(manifest), "%s/web/package.json",
+    snprintf(manifest, sizeof(manifest), "%s/web/package.jsonc",
              cwv_wiiu_app_root());
     long size = cwv_file_size(manifest);
+    if (size <= 0) {
+        snprintf(manifest, sizeof(manifest), "%s/web/package.json",
+                 cwv_wiiu_app_root());
+        size = cwv_file_size(manifest);
+    }
     if (size <= 0 || size > 65536) return -1;
     char *buf = malloc((size_t)size + 1);
     if (!buf) return -1;
@@ -1001,7 +1006,7 @@ int main(int argc, char **argv)
                     cwv_host_scroll_x_by(host,(float)sx/32768.0f*9.0f);
             }
 #if CWV_ZOOM_ENABLED
-            /* Project zoom:off (package.json wiiu.zoom=false) removes the
+            /* Project zoom:off (package.jsonc wiiu.zoom=false) removes the
              * analog zoom axis too - the menu rows and actions are already
              * gated in cwv_menu_ui.c (2026-09-23 (39)). */
             if(!is_menu && zm!=2 && s_menu.overrides.zoom_level<=0.0f){

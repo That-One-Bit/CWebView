@@ -1,4 +1,4 @@
-# Manifest reference: every `package.json` metadata key
+# Manifest reference: every `package.jsonc` metadata key
 
 Raw reference for maintainers and tooling (generated from
 `webapp/cwebview.schema.json` and the build scripts' own alias tables,
@@ -26,6 +26,12 @@ console only. Canonical names are preferred; aliases still work.
 | `webappDirectory` | `webapp_directory` | `.` | Webapp dir relative to the manifest (`.` = the manifest's own dir). |
 | `description` | `longDescription`, `long_description`, `shortDescription`, `short_description` | `""` | Long description (Wii U app listing default). |
 | `icon` | `iconPath`, `icon_path` | - | Default icon path, relative to the manifest. Consoles override via their section. |
+
+## Vita debug build key
+
+`vita.debug` controls only the Vita native build. `true`/`1` compiles in the on-page debug overlay and its live DevTools display; `false`/`0` explicitly selects a production build. It does not toggle debugging on Wii, Wii U, or Windows, and it is not a global runtime setting. The command-line `--debug` flag forces the Vita debug build for that invocation. A root-level `debug` property is not used as a cross-platform switch.
+
+The manifest remains strict JSON inside `package.jsonc`, so the same contents are also valid ordinary JSON. Legacy `package.json` projects remain supported and are used when no `package.jsonc` is present.
 
 ## `vita` section
 
@@ -111,7 +117,7 @@ console shell), so there is nothing to override there.
 
 ## Worked example
 
-`webapp/package.json` in this tree demonstrates EVERY key above with the
+`webapp/package.jsonc` in this tree demonstrates EVERY key above with the
 build's default values (validate any change against
 `webapp/cwebview.schema.json`; `launchPage: ""` there intentionally turns
 the generated default launcher on for the example build).

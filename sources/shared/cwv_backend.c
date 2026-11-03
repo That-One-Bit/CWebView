@@ -2817,7 +2817,7 @@ static int backend_load(CwvBackend *backend, const char *url) {
     load_external_css(r, r->html);
     parse_inline_styles(r, r->html);
 #if !CWV_SCROLL_ENABLED
-    /* Project scroll:off (package.json <console>.scroll=false): this rule
+    /* Project scroll:off (package.jsonc <console>.scroll=false): this rule
      * goes in AFTER the page's own sheets, so overflow: hidden wins and
      * every scroll input clamps to 0 (2026-09-23 (39)). */
     css_project_force_no_scroll(r);

@@ -30,7 +30,7 @@ canvas { display: block; width: 300px; height: 150px; border: 2px solid #d9e2f0;
         }
         ctx = canvas.getContext("2d");
         if (!ctx) {
-            status.textContent = "FAIL: Canvas 2D is disabled. Check web/package.json for cwv-args: beta-enable-canvas.";
+            status.textContent = "FAIL: Canvas 2D is disabled. Check web/package.jsonc (or legacy package.json) for cwv-args: beta-enable-canvas.";
             return;
         }
         ctx.fillStyle = "#1769aa";

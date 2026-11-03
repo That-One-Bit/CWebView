@@ -67,7 +67,7 @@ The selected architectures build from the same C11 sources:
 
     ./build.sh windows -y
 
-Set the architecture list in `webapp/package.json`. The build accepts either
+Set the architecture list in `webapp/package.jsonc`. The build accepts either
 root-level `windowsArchitectures` or nested `windows.architectures`:
 
 ```json
@@ -130,7 +130,7 @@ Output (unified build tree, 2026-10-02):
 architecture. The minified/CWI-packed web payload and CWMenu `.cwm` scripts
 are prepared once under `build/windows/tmp/`, then copied beside each
 executable. Each output contains `web/` and `cwmenu/`; the staged web
-`package.json` retains the runtime `cwv-args` opt-in. Entry points may be
+`package.jsonc` retains the runtime `cwv-args` opt-in. Entry points may be
 written as web-relative paths or device-style paths such as
 `app0:/web/index`; extensionless paths resolve to `.html`, `.htm`, or an
 `index.html`/`index.htm` inside a directory. The running app uses the same
@@ -140,7 +140,7 @@ index pages on every platform.
 
 Interactive metadata edits are temporary by default. For example,
 `n -webpage` changes only the current build; append `/s` (`n -webpage /s`)
-to persist the selected key to `package.json`. `/p` explicitly keeps edits
+to persist the selected key to `package.jsonc`. `/p` explicitly keeps edits
 build-only. Accepting the manifest with `Y` or using `-y` never writes it.
 
 The desktop gate `desktop_test/build_win_gate.sh` cross-builds the available selected architectures and

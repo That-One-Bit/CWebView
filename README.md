@@ -60,8 +60,10 @@ scroll/input policy is intentionally isolated from the renderer.
 
 ## Build
 
-From WSL, the preferred setup is to put `package.json` in the project/webapp
-root and set `webappDirectory` there. The build script automatically uses that
+From WSL, the preferred setup is to put `package.jsonc` in the project/webapp
+root and set `webappDirectory` there. The file contains standard JSON, so it
+remains readable by ordinary JSON tooling; existing `package.json` manifests
+continue to work as a fallback. The build script automatically uses that
 directory and does not prompt for it again. For example:
 
 ```json
@@ -73,7 +75,7 @@ directory and does not prompt for it again. For example:
 
 The script still accepts `--webapp /path/to/webapp` as an explicit override, as
 well as `--title-id`, `--version`, and `--name`. Relative `webappDirectory` paths
-are resolved relative to the package.json that supplied them.
+are resolved relative to the manifest that supplied them.
 
 For automated builds, pass `-y` (or `--yes`) to automatically answer **yes** to
 all build-script Y/N confirmation prompts. It does not fill in ordinary metadata
@@ -84,16 +86,20 @@ variables. For example:
 ./build-vita.sh -y
 ```
 
-For a **debug build** (on-page debug overlay compiled in; in debug builds
-START toggles the overlay and SELECT toggles/collapses it, in production
-builds neither key touches it):
+For a **debug build** (the on-page debug overlay is compiled in; SELECT
+toggles/collapses it and SELECT+X customizes its rows. START remains
+forwarded to the webpage in both build types):
 
 ```bash
 ./build-vita.sh -y --debug
 ```
 
-Equivalently, put `"debug": true` in the webapp `package.json` manifest
-(see CONFIGURATION.md).
+Equivalently, set `"vita": { "debug": true }` in `package.jsonc`
+(see CONFIGURATION.md). This is a Vita-only compile-time setting: it compiles
+in the on-page debug overlay and live DevTools display. It does not enable
+debugging globally or change Wii, Wii U, or Windows builds. A root-level
+`"debug"` key is not a global switch. `vita.debug: false` explicitly selects
+a production Vita build; `--debug` overrides the manifest for that build.
 
 ## Native shell menu and DevTools
 
@@ -117,7 +123,7 @@ Supported modes are:
 - **Browser**: D-pad cycles focus, Cross activates, Circle goes back, Square opens the Webview Menu, Triangle refreshes, and L/R navigate back/forward.
 - **Standalone**: physical page controls are opt-in with `vcm` attributes, for example `<button vcm="cross">Open</button>`. Supported values are `cross`, `circle`, `square`, `triangle`, `up`, `down`, `left`, `right`, `l`, and `r`.
 - **Touch**: page physical controls are ignored. Touch input and touch scrolling remain active. The native L+R+SELECT menu shortcut always remains available.
-- **Cursor**: the pad becomes a mouse. Left stick and D-pad move the shared pointer cursor, Cross taps (or taps-and-holds to drag) whatever is under it, Circle goes back, Triangle refreshes, Square opens the Webview Menu, and L/R navigate back/forward. Native stick scroll/zoom axes are skipped so the stick stays the pointer. Requires the cursor feature (`vita.cursor` in package.json); with it compiled out, Cursor pages fall back to the None behavior.
+- **Cursor**: the pad becomes a mouse. Left stick and D-pad move the shared pointer cursor, Cross taps (or taps-and-holds to drag) whatever is under it, Circle goes back, Triangle refreshes, Square opens the Webview Menu, and L/R navigate back/forward. Native stick scroll/zoom axes are skipped so the stick stays the pointer. Requires the cursor feature (`vita.cursor` in package.jsonc); with it compiled out, Cursor pages fall back to the None behavior.
 
 `cwv-control-mode` affects only Vita physical-control routing. It does not modify the webpage's CSS or DOM.
 

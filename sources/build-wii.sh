@@ -23,20 +23,20 @@ for a in "$@"; do
 done
 
 
-# --- project metadata (package.json): the build-vita.sh UX (78) ---------
+# --- project metadata (package.jsonc; package.json remains supported): the build-vita.sh UX (78) ---------
 # Every key that affects the Wii platform OUTPUT is shown on start,
 # then confirmed: [Y] applies the manifest; "n -<key> ..." selectively
 # edits only the flagged fields; /s writes the edits back to the
 # manifest (wii section), /p keeps them for this build only.
 # Non-interactive runs (-y or no TTY) apply the manifest silently.
 WII_PACKAGE_JSON=""
-for cand in "$ROOT/package.json" "$ROOT/webapp/package.json"; do
+for cand in "$ROOT/package.jsonc" "$ROOT/webapp/package.jsonc" "$ROOT/package.json" "$ROOT/webapp/package.json"; do
   [[ -f "$cand" ]] && WII_PACKAGE_JSON="$cand" && break
 done
 
 jget() {
   # "wii" section first, then top-level aliases: one shared
-  # package.json serves all consoles.
+  # package.jsonc (or legacy package.json) serves all consoles.
   python3 -c 'import json,sys
 try:
  d=json.load(open(sys.argv[1],encoding="utf-8"))
@@ -138,7 +138,7 @@ except Exception: pass' "$WII_PACKAGE_JSON" "$key")"
     n*|N*)
       # Selective metadata mode (same grammar as build-vita.sh):
       # `n -name -version /s` edits only the flagged fields; /s writes
-      # them back to package.json, /p means do not persist them.
+      # them back to package.jsonc (or legacy package.json), /p means do not persist them.
       META_EDIT_SAVE=0
       META_EDIT_FIELDS=()
       read -r -a META_ARGS <<< "${use_meta#?}"
@@ -436,7 +436,7 @@ echo "[wii] staging web content ..."
 mkdir -p "$STAGE/web"
 # shellcheck disable=SC1091
 source "$ROOT/tools/optimize_web.sh" && optimize_web "$WII_WEBAPP_DIR" "$STAGE/web" wii
-cwv_stage_cwv_args "$STAGE/web" "$WII_PACKAGE_JSON" "$WII_WEBAPP_DIR/package.json" "$(dirname "$WII_WEBAPP_DIR")/package.json"
+cwv_stage_cwv_args "$STAGE/web" "$WII_PACKAGE_JSON" "$WII_WEBAPP_DIR/package.jsonc" "$(dirname "$WII_WEBAPP_DIR")/package.jsonc" "$WII_WEBAPP_DIR/package.json" "$(dirname "$WII_WEBAPP_DIR")/package.json"
 
 # assets: default font + cursor art (+ optional CSS cursor pack)
 cp "$ROOT/assets/font.ttf" "$STAGE/assets/font.ttf"

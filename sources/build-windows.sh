@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # CWebView for Windows (user direction 2026-10-01).
 # Cross-builds the native Win32 port for the architectures selected by
-# package.json `windowsArchitectures` (default: ["x86", "x64", "arm32", "arm64"]).
+# package.jsonc (or legacy package.json) `windowsArchitectures` (default: ["x86", "x64", "arm32", "arm64"]).
 # Supported values: x86, x64, arm32, arm64. Each uses a suitable MinGW
 # cross-compiler; missing optional toolchains are reported and skipped.
 set -euo pipefail
@@ -21,7 +21,7 @@ for a in "$@"; do
 done
 
 
-# --- project metadata (package.json): the build-vita.sh UX (78) ---------
+# --- project metadata (package.jsonc; package.json remains supported): the build-vita.sh UX (78) ---------
 # Windows output is affected by TWO manifest keys: webappDirectory
 # (what gets staged as web/) and webpage (the entry page the exe
 # opens, passed as the CWV_WIN_WEBPAGE define).  Name/version/author/
@@ -31,7 +31,7 @@ done
 # fields; /s writes them back (root level), /p keeps them this build.
 WIN_PACKAGE_JSON=""
 ROOT_DIR="$(pwd)"
-for cand in "$ROOT_DIR/package.json" "$ROOT_DIR/webapp/package.json"; do
+for cand in "$ROOT_DIR/package.jsonc" "$ROOT_DIR/webapp/package.jsonc" "$ROOT_DIR/package.json" "$ROOT_DIR/webapp/package.json"; do
   [ -f "$cand" ] && WIN_PACKAGE_JSON="$cand" && break
 done
 
@@ -131,7 +131,7 @@ with open(path,'w',encoding='utf-8') as f:
 print(f'Saved selected metadata to {path}')
 WIN_SAVE_PY
         else
-          echo "Applying selected metadata edits to this build only; add /s to save them to package.json."
+          echo "Applying selected metadata edits to this build only; add /s to save them to package.jsonc (or the selected legacy package.json)."
         fi
       fi
       ;;
@@ -167,7 +167,7 @@ fi
 # (81) app version from the manifest, shown on the menu
 WIN_DEFS="$WIN_DEFS -DCWV_APP_VERSION=\"${META_VERSION:-0.0}\""
 
-# Architectures can be configured in package.json either as a root-level
+# Architectures can be configured in package.jsonc (or legacy package.json) either as a root-level
 # `windowsArchitectures` array or `windows: { architectures: [...] }`.
 # Try every supported Windows architecture unless the manifest selects a narrower matrix.
 ROOT=build/windows
@@ -298,7 +298,7 @@ prepare_windows_content() {
             || { echo "failed to stage CWMenu scripts in $WIN_TMP_CWMENU" >&2; exit 1; }
     fi
     cwv_stage_cwv_args "$WIN_TMP_WEB" "$WIN_PACKAGE_JSON" \
-        "$WIN_WEBAPP_DIR/package.json" "$(dirname "$WIN_WEBAPP_DIR")/package.json"
+        "$WIN_WEBAPP_DIR/package.jsonc" "$(dirname "$WIN_WEBAPP_DIR")/package.jsonc" "$WIN_WEBAPP_DIR/package.json" "$(dirname "$WIN_WEBAPP_DIR")/package.json"
     cwv_stage_webpage "$WIN_TMP_WEB" "$WIN_WEBPAGE"
     echo "prepared shared Windows content: $WIN_TMP"
 }

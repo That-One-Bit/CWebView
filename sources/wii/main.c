@@ -598,7 +598,7 @@ int main(int argc, char **argv)
 
 #if CWV_CURSOR_ENABLED
     /* Cursor art: <package folder>/assets/cursor-wii.png (build-wii.sh
-     * stages it next to the boot.dol; package.json wii.cursor overrides
+     * stages it next to the boot.dol; package.jsonc wii.cursor overrides
      * the source art).  CWV_CURSOR_ENABLED=0 compiles the cursor out. */
     {
         char art[400];

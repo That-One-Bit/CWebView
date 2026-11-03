@@ -5,7 +5,7 @@ CWebView's Canvas 2D implementation lives in the shared HTML/JavaScript renderer
 ## Prepare the web content
 
 1. Copy `docs/canvas_vita_smoke.html` into the packaged content directory as `web/canvas-vita-test.html` (the filename is historical; the page is cross-platform).
-2. Ensure `web/package.json` contains the `cwv-args` property with the value `beta-enable-canvas`. Merge the property into the existing JSON object rather than replacing other metadata:
+2. Ensure `web/package.jsonc` contains the `cwv-args` property with the value `beta-enable-canvas`. Merge the property into the existing JSON object rather than replacing other metadata:
 
    ```json
    {
@@ -16,7 +16,7 @@ CWebView's Canvas 2D implementation lives in the shared HTML/JavaScript renderer
 3. Build and install the platform package with this page as its entry page, or open the page from CWebView's Files browser.
 4. Check the platform's `CWV.log` for `cwv-args: beta-enable-canvas enabled`.
 
-The runtime checks both `<app-dir>/package.json` and `<app-dir>/web/package.json`. The test page and manifest should be inside the packaged `web/` directory for the usual application layout. Canvas access remains disabled if the manifest flag is absent or invalid.
+The runtime checks `<app-dir>/package.jsonc` and `<app-dir>/web/package.jsonc` first, then falls back to the legacy `.json` filenames. The `.jsonc` file is kept strict-JSON formatted so ordinary JSON parsers remain compatible. The test page and manifest should be inside the packaged `web/` directory for the usual application layout. Canvas access remains disabled if the manifest flag is absent or invalid.
 
 ## What the page tests
 

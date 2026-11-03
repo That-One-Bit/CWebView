@@ -56,13 +56,14 @@ int cwv_canvas_enabled(void) { return (g_cwv_args_requested & CWV_ARG_CANVAS) !=
 static void cwv_args_load_for_app(void (*log_fn)(const char *fmt, ...))
 {
     char path[1024], manifest[16384], value[512];
-    const char *suffixes[] = { "/package.json", "/web/package.json" };
+    const char *suffixes[] = { "/package.jsonc", "/web/package.jsonc",
+                              "/package.json", "/web/package.json" };
     int i, found_manifest = 0, found_args = 0;
     if (g_cwv_args_checked) return;
     g_cwv_args_checked = 1;
 
     /* On console builds the executable/package root is the parent of web/,
-       while developers normally keep package.json beside the web content.
+       while developers normally keep package.jsonc beside the web content.
        Check both layouts, and prefer the first manifest that actually has a
        valid cwv-args value rather than letting an unrelated root manifest
        mask the web package's feature requests. */
@@ -86,9 +87,9 @@ static void cwv_args_load_for_app(void (*log_fn)(const char *fmt, ...))
     if (!found_args) {
         if (log_fn) {
             if (found_manifest)
-                log_fn("cwv-args: package.json found, but neither app root nor web/ has a valid cwv-args string");
+                log_fn("cwv-args: package.jsonc/package.json found, but neither app root nor web/ has a valid cwv-args string");
             else
-                log_fn("cwv-args: no package.json at app root or web/; optional features disabled");
+                log_fn("cwv-args: no package.jsonc/package.json at app root or web/; optional features disabled");
         }
         return; /* loose pages and older packages need no manifest */
     }
@@ -3315,7 +3316,7 @@ static int backend_load(CwvBackend *backend, const char *url) {
     load_external_css(r, r->html);
     parse_inline_styles(r, r->html);
 #if !CWV_SCROLL_ENABLED
-    /* Project scroll:off (package.json <console>.scroll=false): this rule
+    /* Project scroll:off (package.jsonc <console>.scroll=false): this rule
      * goes in AFTER the page's own sheets, so overflow: hidden wins and
      * every scroll input clamps to 0 (2026-09-23 (39)). */
     css_project_force_no_scroll(r);

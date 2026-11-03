@@ -107,7 +107,10 @@ if selected is None:
     print('[cwv-args] no runtime switches configured; optional features remain disabled')
     raise SystemExit(0)
 os.makedirs(stage, exist_ok=True)
-manifest = os.path.join(stage, 'package.json')
+manifest = os.path.join(stage, 'package.jsonc')
+legacy_manifest = os.path.join(stage, 'package.json')
+if not os.path.isfile(manifest) and os.path.isfile(legacy_manifest):
+    manifest = legacy_manifest
 data = {}
 if os.path.isfile(manifest):
     try:
@@ -121,7 +124,7 @@ if data.get('cwv-args') == selected:
     print(f'[cwv-args] staged runtime switches: {selected}')
     raise SystemExit(0)
 data['cwv-args'] = selected
-fd, temp = tempfile.mkstemp(prefix='.package-', suffix='.json', dir=stage)
+fd, temp = tempfile.mkstemp(prefix='.package-', suffix=os.path.splitext(manifest)[1], dir=stage)
 try:
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
@@ -135,14 +138,17 @@ PY
 }
 
 # Keep the runtime webpage field aligned with the build-time normalized path.
-# Wii U reads webpage from web/package.json, so a raw app0:/ URL must not
+# Wii U reads webpage from web/package.jsonc (or legacy web/package.json), so a raw app0:/ URL must not
 # survive into the packaged manifest after the entry point has been normalized.
 cwv_stage_webpage() {
   local dest="$1" page="$2"
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 - "$dest/package.json" "$page" <<'CWV_PAGE_PY'
+  python3 - "$dest" "$page" <<'CWV_PAGE_PY'
 import json, os, sys, tempfile
-manifest, page = sys.argv[1:]
+dest, page = sys.argv[1:]
+manifest = os.path.join(dest, 'package.jsonc')
+if not os.path.isfile(manifest):
+    manifest = os.path.join(dest, 'package.json')
 if not os.path.isfile(manifest):
     raise SystemExit(0)
 try:
@@ -153,7 +159,7 @@ except (OSError, ValueError):
 if not isinstance(data, dict) or data.get('webpage') == page:
     raise SystemExit(0)
 data['webpage'] = page
-fd, temp = tempfile.mkstemp(prefix='.package-', suffix='.json', dir=os.path.dirname(manifest))
+fd, temp = tempfile.mkstemp(prefix='.package-', suffix=os.path.splitext(manifest)[1], dir=os.path.dirname(manifest))
 try:
     with os.fdopen(fd, 'w', encoding='utf-8') as f:
         json.dump(data, f, indent=2, ensure_ascii=False)

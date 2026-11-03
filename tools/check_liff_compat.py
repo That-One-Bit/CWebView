@@ -23,8 +23,8 @@ if not ENGINE.is_file():
     errors.append("fixture web/html5game/Lost.js is missing")
 if (ROOT / "webapp" / "index.html").exists() and (ROOT / "webapp" / "index.html").resolve() == (WEB / "index.html").resolve():
     errors.append("fixture unexpectedly aliases the shipped webapp entry page")
-if not (FIXTURE / "package.json").is_file():
-    errors.append("experimental package.json is missing")
+if not (FIXTURE / "package.jsonc").is_file():
+    errors.append("experimental package.jsonc is missing")
 for required_asset in ("debug.html", "debug_loader.js", "modkit.js", "mods_bundled.js"):
     if not (WEB / required_asset).is_file():
         errors.append(f"fixture web/{required_asset} is missing")
@@ -42,7 +42,7 @@ if ENGINE.is_file():
         if token in source:
             notes.append(f"runtime references {token}")
 
-manifest = (FIXTURE / "package.json").read_text(encoding="utf-8") if (FIXTURE / "package.json").is_file() else ""
+manifest = (FIXTURE / "package.jsonc").read_text(encoding="utf-8") if (FIXTURE / "package.jsonc").is_file() else ""
 if '"cwv-args": "beta-enable-canvas beta-enable-webgl"' not in manifest:
     errors.append("experimental cwv-args proposal missing or changed unexpectedly")
 if not errors:
@@ -52,7 +52,7 @@ if not errors:
     print("  CANVAS: opt-in static <canvas> supports getContext('2d'), width/height, fillStyle, globalAlpha, fillRect and clearRect.")
     print("  LIMITATION: dynamic createElement, paths, text, images, transforms, gradients, image-data and compositing modes are not implemented.")
     print("  WEBGL: context/API is not implemented; its switch remains diagnostic-only.")
-    print("  CONFIG: package-root cwv-args is parsed once per app-root selection; flags are opt-in and do not change defaults.")
+    print("  CONFIG: package.jsonc (strict JSON; legacy package.json accepted) cwv-args is parsed once per app-root selection; flags are opt-in and do not change defaults.")
     print("  TEST: desktop_test/build_canvas2d_test.sh exercises the real JS-to-RGBA backing-store path.")
     print("  LIMITATION: this structural check does not execute the game or prove frame stability.")
     sys.exit(0)

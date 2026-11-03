@@ -4,8 +4,8 @@
 /* DEBUG-BUILD FLAG (compile-time).  1 = debug build: the on-page debug
  * overlay is live; SELECT toggles/collapses it and SELECT+X customizes rows.
  * START remains available to the webpage in both debug and production builds.
- * Enabled at build time by `build-vita.sh --debug` or the webapp manifest
- * "debug": true; never by anything a page or settings file can set at runtime. */
+ * Enabled at build time by `build-vita.sh --debug` or the manifest's
+ * `vita.debug: true`; it is Vita-specific, not a global runtime setting. */
 #ifndef CWV_DEBUG
 #define CWV_DEBUG 0
 #endif
@@ -385,7 +385,7 @@ static const char *app_data_dir(void){
     if(initialized)return dir;
     initialized=1;
     snprintf(dir,sizeof(dir),"%s",CWV_APP_DATA_DIR);
-    /* package.json controls the namespace, not an arbitrary Vita path.
+    /* package.jsonc controls the namespace, not an arbitrary Vita path.
        Keep it to one safe directory component so ../ cannot escape the
        CWebView data root. */
     if(!dir[0] || !strcmp(dir,".") || !strcmp(dir,"..") || strstr(dir,".."))
@@ -400,7 +400,7 @@ static const char *app_data_dir(void){
 
 /* (85) data layout per user correction: <data>/CWebView/$TITLEID.  The
  * CWebView folder is the app-family parent; the per-app segment is the
- * TITLE ID (a custom package.json storageDirectory replaces it, so two
+ * TITLE ID (a custom package.jsonc storageDirectory replaces it, so two
  * CWebView-based apps never collide - the actual (84) complaint).
  * (84) briefly used a flat ux0:data/<TITLE_ID>/ root; that root is kept
  * as a one-time read-migration source below. */
@@ -1958,7 +1958,7 @@ static int menu_draw_text_wrapped(vita2d_pgf *pgf,float x,float y,float w,float 
  * devtools element; a script-level `files` element takes precedence for
  * its rect). Directories open as navigable folders; `..` goes up but never
  * above the web root. CROSS/tap on a .html/.htm row opens it normally.
- * Feature key: package.json "vita":{"files":false} compiles it out. */
+ * Feature key: package.jsonc "vita":{"files":false} compiles it out. */
 #if CWV_FILES_ENABLED
 #define CWV_FILES_MAX 512
 #define CWV_FILES_NAME 256
@@ -3642,7 +3642,7 @@ int main(void)
     g_menu.mode=MENU_CLOSED;
 #if CWV_CURSOR_ENABLED
     /* Cursor art: app0:/assets/cursor-vita.png inside the VPK (the build
-     * stages it there; package.json vita.cursor overrides the source).
+     * stages it there; package.jsonc vita.cursor overrides the source).
      * CWV_CURSOR_ENABLED=0 compiles the whole cursor out. */
     cwv_cursor_init(&g_cursor,"app0:/assets/cursor-vita.png");
     /* CSS cursor pack (2026-09-26 (45)): app0:/assets/cursors/ inside

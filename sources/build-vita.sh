@@ -29,7 +29,7 @@ AUTO_YES=0
 # Debug build: 1 = compile in the on-page debug overlay + live DevTools
 # "Show Debug Info" button.  0 (default/production) = overlay compiled
 # out; the button stays visible but inert.  Enable with --debug or the
-# webapp manifest key "debug": true (or 1); "false"/"0" forces production.
+# manifest key "vita.debug": true (or 1); "false"/"0" forces production.
 DEBUG_BUILD=0
 DEBUG_CLI=0
 ICON="${ICON:-}"; WALLPAPER="${WALLPAPER:-}"; START_LOGO="${START_LOGO:-}"; LIVEAREA_TEMPLATE="${LIVEAREA_TEMPLATE:-}"
@@ -49,9 +49,23 @@ while [[ $# -gt 0 ]]; do
 done
 PACKAGE_JSON="${VITA_PACKAGE_JSON:-}"
 if [[ -z "$PACKAGE_JSON" ]]; then
-  for candidate in "$WEBAPP_DIR/package.json" "$ROOT/package.json"; do
+  for candidate in "$WEBAPP_DIR/package.jsonc" "$ROOT/package.jsonc" "$WEBAPP_DIR/package.json" "$ROOT/package.json"; do
     if [[ -f "$candidate" ]]; then PACKAGE_JSON="$candidate"; break; fi
   done
+fi
+
+META_DEBUG=""
+if [[ -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" ]] && command -v python3 >/dev/null 2>&1; then
+  META_DEBUG="$(python3 - "$PACKAGE_JSON" <<'VITA_DEBUG_PY'
+import json,sys
+try:
+    with open(sys.argv[1],encoding="utf-8") as f: data=json.load(f)
+    vita=data.get("vita",{}) if isinstance(data,dict) else {}
+    value=vita.get("debug") if isinstance(vita,dict) else None
+    if value is not None: print(str(value))
+except Exception: pass
+VITA_DEBUG_PY
+)"
 fi
 
 json_get() {
@@ -115,7 +129,6 @@ raise SystemExit(0 if k in v or (isinstance(d,dict) and k in d) else 1)' "$file"
 if [[ -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" && -t 0 ]]; then
   if command -v python3 >/dev/null 2>&1; then
     META_NAME="$(json_get "$PACKAGE_JSON" name)"; META_TITLE_ID="$(json_get "$PACKAGE_JSON" titleId)"; META_SHORTNAME="$(json_get "$PACKAGE_JSON" shorthand)"; META_VERSION="$(json_get "$PACKAGE_JSON" version)"; META_SFO_VERSION="$(json_get "$PACKAGE_JSON" sfoVersion)"; META_BUILD_VERSION="$(json_get "$PACKAGE_JSON" buildVersion)"; META_AUTHOR="$(json_get "$PACKAGE_JSON" author)"; META_TARGET="$(json_get "$PACKAGE_JSON" target)"; META_ICON="$(json_get "$PACKAGE_JSON" icon)"; META_WALLPAPER="$(json_get "$PACKAGE_JSON" wallpaper)"; META_START_LOGO="$(json_get "$PACKAGE_JSON" startLogo)"; META_LIVEAREA_TEMPLATE="$(json_get "$PACKAGE_JSON" liveareaTemplate)"; META_WEBPAGE="$(json_get "$PACKAGE_JSON" webpage)"; META_LAUNCH_PAGE="$(json_get "$PACKAGE_JSON" launchPage)"; META_WEBAPP_DIR="$(json_get "$PACKAGE_JSON" webappDirectory)"; META_STORAGE_DIR="$(json_get "$PACKAGE_JSON" storageDirectory)"
-    META_DEBUG="$(json_get "$PACKAGE_JSON" debug)"
     META_LAUNCH_PAGE_PRESENT=0
     if json_has_key "$PACKAGE_JSON" launchPage; then META_LAUNCH_PAGE_PRESENT=1; fi
     [[ -n "$META_WEBAPP_DIR" ]] || META_WEBAPP_DIR="$(cd "$(dirname "$PACKAGE_JSON")" && pwd)"
@@ -134,10 +147,9 @@ if [[ -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" && -t 0 ]]; then
     cwv_field "LiveArea template" "${META_LIVEAREA_TEMPLATE:-<default>}" 19
     cwv_field "Webapp directory" "${META_WEBAPP_DIR:-$WEBAPP_DIR}" 19
     cwv_field "cwv-args" "$(cwv_manifest_args "$PACKAGE_JSON")" 19
-    # Manifest "debug": true/1 enables the debug-overlay build;
-    # "false"/"0" forces production.  The CLI --debug flag OVERRIDES
-    # the manifest either way (user direction, 2026-10-06 (78)): an
-    # explicit command-line request always wins over the file.
+    # Only vita.debug controls the Vita compile-time overlay. A root-level
+    # debug key is not a global switch and is deliberately ignored here.
+    # --debug explicitly forces the Vita overlay on for this build.
     if [[ "$DEBUG_CLI" -eq 1 ]]; then
       DEBUG_BUILD=1
     else
@@ -177,7 +189,7 @@ except Exception: pass' "$PACKAGE_JSON" "$key")"
       n*|N*)
         # Selective metadata mode. Example: `n -name -icon /s`. The -name/-icon
         # flags specify which values to change; /s writes those changes back to
-        # package.json, while /p explicitly means do not persist them.
+        # package.jsonc (or legacy package.json), while /p explicitly means do not persist them.
         META_EDIT_SAVE=0
         META_EDIT_FIELDS=()
         read -r -a META_ARGS <<< "${use_meta#?}"
@@ -273,6 +285,18 @@ PY
   fi
 fi
 
+# `vita.debug` also applies to non-interactive (-y / redirected) builds.
+# A root-level `debug` is not a global switch and is deliberately ignored.
+if [[ "$DEBUG_CLI" -eq 1 ]]; then
+  DEBUG_BUILD=1
+else
+  case "${META_DEBUG,,}" in
+    true|1)  DEBUG_BUILD=1 ;;
+    false|0) DEBUG_BUILD=0 ;;
+    *) : ;;
+  esac
+fi
+
 if [[ -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" && "$GENERATE_LAUNCH_PAGE" -eq 0 && -z "${LAUNCH_PAGE:-}" && -t 0 ]] && command -v python3 >/dev/null 2>&1; then
   if json_has_key "$PACKAGE_JSON" launchPage; then
     META_LAUNCH_PAGE="$(json_get "$PACKAGE_JSON" launchPage)"
@@ -309,7 +333,7 @@ if [[ -n "${CWV_WEBAPP_OVERRIDE:-}" ]]; then WEBAPP_DIR="$CWV_WEBAPP_OVERRIDE"; 
 elif [[ -t 0 && "$WEBAPP_DIR_FROM_META" -eq 0 ]]; then read -r -p "Webapp directory [$WEBAPP_DIR]: " input || true; WEBAPP_DIR="${input:-$WEBAPP_DIR}"; fi
 if [[ -z "${WEBPAGE:-}" ]]; then if [[ -t 0 ]]; then read -r -p "Webpage entry point [index.html]: " input || true; WEBPAGE="${input:-index.html}"; else WEBPAGE="index.html"; fi; fi
 if [[ -z "${LAUNCH_PAGE:-}" ]]; then LAUNCH_PAGE="$WEBPAGE"; fi
-# A package.json webappDirectory is relative to that package.json, not to the
+# A package.jsonc webappDirectory is relative to that manifest, not to the
 # shell's current working directory. Keep environment/interactive paths as-is.
 if [[ "$WEBAPP_DIR_FROM_META" -eq 1 && "$WEBAPP_DIR" != /* && -n "$PACKAGE_JSON" && -f "$PACKAGE_JSON" ]]; then
   WEBAPP_DIR="$(cd "$(dirname "$PACKAGE_JSON")" && pwd)/$WEBAPP_DIR"
@@ -456,7 +480,7 @@ fi
 MINIFIED_WEBAPP_DIR="$BUILD_DIR/webapp_min"
 # shellcheck disable=SC1091
 source "$ROOT/tools/optimize_web.sh" && optimize_web "$WEBAPP_DIR" "$MINIFIED_WEBAPP_DIR" vita
-cwv_stage_cwv_args "$MINIFIED_WEBAPP_DIR" "$PACKAGE_JSON" "$WEBAPP_DIR/package.json" "$(dirname "$WEBAPP_DIR")/package.json"
+cwv_stage_cwv_args "$MINIFIED_WEBAPP_DIR" "$PACKAGE_JSON" "$WEBAPP_DIR/package.jsonc" "$(dirname "$WEBAPP_DIR")/package.jsonc" "$WEBAPP_DIR/package.json" "$(dirname "$WEBAPP_DIR")/package.json"
 echo "Webapp staged into the VPK copy: $MINIFIED_WEBAPP_DIR"
 # Console-specific packaging images (webapp/vita, webapp/wiiu, webapp/wii)
 # are consumed at BUILD time only (LiveArea icon/bg0/startup above read
@@ -524,7 +548,7 @@ CMAKE_ARGS=(
   -DCWV_DEBUG="$DEBUG_BUILD"
 )
 
-# Project feature keys (2026-09-23 (39)): package.json vita.{cursor,zoom,
+# Project feature keys (2026-09-23 (39)): package.jsonc vita.{cursor,zoom,
 # scroll,devtools,history} = false -> -DCWV_<KEY>_ENABLED=0 for CMake
 # (absent/true = enabled).  Mirrors build-wiiu.sh / build-wii.sh.
 if [[ -f "$PACKAGE_JSON" ]] && command -v python3 >/dev/null 2>&1; then

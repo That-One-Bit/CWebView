@@ -13,7 +13,7 @@
 #endif
 #define CWV_VERSION_DISPLAY CWV_PRODUCTION_VERSION " - " CWV_BUILD_VERSION
 
-/* The APP's own version (package.json "version", e.g. "00.10"), stamped
+/* The APP's own version (package.jsonc "version", e.g. "00.10"), stamped
  * in by every build script via -DCWV_APP_VERSION so the menu can show it
  * beside the internal CWebView version (user direction, 2026-10-07). */
 #ifndef CWV_APP_VERSION

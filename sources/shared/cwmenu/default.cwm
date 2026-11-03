@@ -1,6 +1,6 @@
 # CWMenu 3 - adds the `project` block (feature switches: cursor, zoom,
 # scroll, devtools, history - all ON by default) and `when <expr>` element
-# conditionals: the host injects the effective values (package.json keys)
+# conditionals: the host injects the effective values (package.jsonc keys)
 # via cwm_project_set() before load, then every element tagged with
 # `when <switch>` is dropped when the switch is off, so disabled features
 # remove their menu items entirely.  The controller parses ANY version
@@ -36,7 +36,7 @@ theme
 end
 
 # Project block (CWMenu 3): script-side DEFAULTS.  The host injects the
-# package.json values before load (cwm_project_set wins over these lines);
+# package.jsonc values before load (cwm_project_set wins over these lines);
 # these defaults make the script self-describing when no host injects.
 project
     cursor on

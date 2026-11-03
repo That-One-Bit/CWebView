@@ -1,7 +1,7 @@
 #ifndef CWV_ARGS_H
 #define CWV_ARGS_H
 
-/* Optional experimental runtime capabilities requested by package.json.
+/* Optional experimental runtime capabilities requested by package.jsonc.
  * The parser is deliberately tiny and allocation-free: CWebView targets
  * consoles where a heavyweight JSON dependency would be undesirable.
  *

@@ -6,17 +6,17 @@ The original built game page is staged in `web/` from the supplied modkit build.
 
 ## Package switches and current implementation
 
-`package.json` records the opt-in list:
+`package.jsonc` (strict JSON; legacy `package.json` is also accepted) records the opt-in list:
 
 ```json
 "cwv-args": "beta-enable-canvas beta-enable-webgl"
 ```
 
-The C runtime reads this root-level key from `package.json` when an app root is selected. `beta-enable-canvas` now enables an experimental, bounded Canvas 2D subset for static `<canvas>` elements: `getContext("2d")`, width/height properties, `fillStyle`, `globalAlpha`, `fillRect`, and `clearRect`. Pixels are stored in a capped RGBA backing buffer and uploaded through the existing platform texture seam only after drawing changes the buffer. Projects without the flag do not allocate Canvas backing buffers.
+The C runtime reads this root-level key from `package.jsonc` (or legacy `package.json`) when an app root is selected. `beta-enable-canvas` now enables an experimental, bounded Canvas 2D subset for static `<canvas>` elements: `getContext("2d")`, width/height properties, `fillStyle`, `globalAlpha`, `fillRect`, and `clearRect`. Pixels are stored in a capped RGBA backing buffer and uploaded through the existing platform texture seam only after drawing changes the buffer. Projects without the flag do not allocate Canvas backing buffers.
 
 `beta-enable-webgl` is recognized but remains diagnostic-only because no WebGL context/API is implemented. Unknown switches are diagnosed. The manifest parser accepts a plain quoted, space-separated string; it is intentionally not a general JSON parser.
 
-A cross-platform smoke page is available at `web/canvas2d-smoke.html`. The desktop regression test `desktop_test/build_canvas2d_test.sh` verifies the JS context, drawing, clearing, and pixel bytes.
+A cross-platform smoke page is available at `web/canvas2d-smoke.html`. It now checks basic drawing, affine transforms, save/restore, dashed strokes, context identity, and a second continuously redrawn canvas after a scroll spacer. The desktop regression test `desktop_test/build_canvas2d_test.sh` verifies the JS context, drawing, clearing, transforms, dash state, and pixel bytes.
 
 ## Compatibility findings
 
@@ -32,6 +32,5 @@ CWebView still does not implement dynamic `document.createElement`, Canvas 2D AP
 ## Isolation and validation
 
 - The fixture is not in the default `webapp/` path.
-- No files in the root README were changed.
 - `desktop_test/build_cwv_args_unit.sh` tests switch tokenization and manifest extraction.
 - `tools/check_liff_compat.py` records the current required API surface and checks that the fixture stays isolated and complete. It does not execute the game or establish runtime stability.

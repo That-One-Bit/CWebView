@@ -33,7 +33,7 @@ int cwm_script_version_supported(void);
 /* ---- Project variables (CWMenu 3) ---------------------------------------
  * Project feature switches (see the `project` block below).  The HOST
  * injects the effective values with cwm_project_set() BEFORE loading a
- * script (values from the package.json keys, e.g. `"zoom": false`);
+ * script (values from the package.jsonc keys, e.g. `"zoom": false`);
  * `when <expr>` element conditionals then drop every element whose
  * switch is off, so the menu simply does not contain those items.
  * Script `project` block lines only fill variables the host has NOT

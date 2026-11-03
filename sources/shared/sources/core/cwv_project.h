@@ -6,7 +6,7 @@
 /* ============================================================================
  * CWebView - project feature keys (cwv_project.h, 2026-09-23 (39))
  * ============================================================================
- * Per-console feature switches a WEBAPP sets in package.json, e.g.
+ * Per-console feature switches a WEBAPP sets in package.jsonc, e.g.
  *   "wiiu": { "zoom": false }
  * Every key defaults to ON when absent (the build only passes a define
  * when the project explicitly disables it), so existing apps and the

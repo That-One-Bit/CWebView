@@ -8,7 +8,7 @@
  * falls back to a code-drawn arrow so the feature works out of the box:
  *   <package>/assets/cursor-<console>.png   console-specific art
  *
- * The build stages that path from (in order): the package.json
+ * The build stages that path from (in order): the package.jsonc
  * "cursor" key of the console section (webapp-relative, like "icon"),
  * then the repo's shared assets/cursor-<console>.png.  Missing art
  * falls back to the code-drawn arrow below.

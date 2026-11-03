@@ -2,42 +2,140 @@
 <html>
 <head>
   <meta charset="utf-8">
-  <title>CWebView Canvas 2D Smoke Test</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LIFF experimental Canvas 2D smoke test</title>
   <style>
-    body { font-family: sans-serif; margin: 16px; background: #20232a; color: #f4f4f4; }
-    canvas { display: block; width: 320px; height: 180px; border: 1px solid #aaa; background: #fff; }
-    #status { margin-top: 12px; }
+    body { margin: 14px; background: #18202b; color: #f3f6fa; font: 14px sans-serif; }
+    h1 { font-size: 21px; }
+    canvas { display: block; width: 320px; height: 180px; max-width: 100%; border: 2px solid #d9e2f0; background: #fff; }
+    #status { padding: 8px; border: 1px solid #8290a3; }
+    .note { color: #c5d0df; }
   </style>
 </head>
 <body>
-  <h1>Canvas 2D smoke test</h1>
-  <p>Checks a real 2D context, fillStyle, fillRect, clearRect and repeated updates.</p>
-  <canvas id="screen" width="320" height="180"></canvas>
-  <p id="status">Starting…</p>
+  <h1>Experimental Canvas 2D smoke test</h1>
+  <p>Run this page inside the isolated Lost in Firefly Forest fixture. It checks the real opt-in Canvas 2D path, not WebGL.</p>
+  <canvas id="surface" width="320" height="180"></canvas>
+  <p id="status">TEST RUNNING: waiting for JavaScript...</p>
+  <p class="note">Expected: colored blocks, an alpha panel, a filled triangle, curved outlines, a rotated orange square, and a dashed white line.</p>
   <script>
-    (function () {
-      var canvas = document.getElementById("screen");
+  (function () {
+      var canvas = document.getElementById("surface");
       var status = document.getElementById("status");
-      var ctx = canvas && canvas.getContext("2d");
-      var frame = 0;
+      var ctx;
+      try {
+          if (!canvas || typeof canvas.getContext !== "function") {
+              status.textContent = "FAIL: canvas element or getContext is missing.";
+              return;
+          }
+          ctx = canvas.getContext("2d");
+          if (!ctx) {
+              status.textContent = "FAIL: no Canvas 2D context. Check package.jsonc cwv-args: beta-enable-canvas.";
+              return;
+          }
+
+          ctx.fillStyle = "#1769aa";
+          ctx.fillRect(0, 0, 320, 180);
+          ctx.fillStyle = "#e53935";
+          ctx.fillRect(14, 14, 72, 48);
+          ctx.fillStyle = "#43a047";
+          ctx.fillRect(98, 14, 72, 48);
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = "#ffeb3b";
+          ctx.fillRect(182, 14, 72, 48);
+          ctx.globalAlpha = 1;
+
+          ctx.fillStyle = "#8e44ad";
+          ctx.beginPath();
+          ctx.moveTo(18, 92);
+          ctx.lineTo(68, 92);
+          ctx.lineTo(43, 138);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = "#00d7e8";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(112, 116, 22, 0, Math.PI * 2, false);
+          ctx.stroke();
+          ctx.strokeStyle = "#ffca28";
+          ctx.beginPath();
+          ctx.moveTo(150, 138);
+          ctx.quadraticCurveTo(184, 72, 218, 138);
+          ctx.stroke();
+
+          ctx.save();
+          ctx.translate(270, 104);
+          ctx.rotate(0.38);
+          ctx.fillStyle = "#ff8800";
+          ctx.fillRect(-14, -14, 28, 28);
+          ctx.restore();
+          var matrix = ctx.getTransform();
+          if (!matrix || matrix.a !== 1 || matrix.d !== 1 || matrix.e !== 0 || matrix.f !== 0) {
+              status.textContent = "FAIL: save/restore did not restore the identity transform.";
+              return;
+          }
+
+          ctx.setLineDash([8, 5]);
+          ctx.lineDashOffset = 1;
+          var dash = ctx.getLineDash();
+          if (!dash || dash.length !== 2 || dash[0] !== 8 || dash[1] !== 5) {
+              status.textContent = "FAIL: setLineDash/getLineDash mismatch.";
+              return;
+          }
+          ctx.strokeStyle = "#ffffff";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(14, 164);
+          ctx.lineTo(306, 164);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.lineDashOffset = 0;
+
+          if (canvas.getContext("2d") !== ctx) {
+              status.textContent = "FAIL: repeated getContext returned a different context.";
+              return;
+          }
+          status.textContent = "PASS: Canvas 2D, transforms, save/restore, and dashed strokes are active.";
+      } catch (error) {
+          status.textContent = "FAIL: JavaScript exception: " + String(error);
+      }
+  }());
+  </script>
+  <hr>
+  <h2>Scrolling and redraw</h2>
+  <p>Scroll past the spacer. The lower canvas should follow the page, remain aligned, and keep redrawing when visible.</p>
+  <div style="height:360px; padding:8px; border:2px solid #8290a3; background:#263445;">
+    <p>Intentional spacer: scroll slowly, quickly, and stop with the lower canvas partly visible.</p>
+  </div>
+  <canvas id="scroll-surface" width="280" height="88" style="width:280px;height:88px;"></canvas>
+  <p id="scroll-status">SCROLL TEST: waiting...</p>
+  <script>
+  (function () {
+      var canvas = document.getElementById("scroll-surface");
+      var status = document.getElementById("scroll-status");
+      var ctx = canvas && canvas.getContext ? canvas.getContext("2d") : null;
+      var tick = 0;
       if (!ctx) {
-        status.textContent = "FAIL: no Canvas 2D context. Check cwv-args and runtime support.";
-        return;
+          status.textContent = "SCROLL TEST FAIL: Canvas 2D unavailable.";
+          return;
       }
-      function paint() {
-        ctx.clearRect(0, 0, canvas.width || 320, canvas.height || 180);
-        ctx.fillStyle = "#182848";
-        ctx.fillRect(0, 0, 320, 180);
-        ctx.fillStyle = "#4fd1c5";
-        ctx.fillRect(12 + (frame % 250), 18, 46, 46);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(12, 82, 140, 4);
-        frame++;
-        status.textContent = "PASS: Canvas 2D context active; frames drawn: " + frame;
+      function draw() {
+          var x;
+          tick = (tick + 1) % 50;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.fillStyle = "#17212e";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          x = 8 + tick * 5;
+          ctx.fillStyle = "#00d084";
+          ctx.fillRect(x, 20, 22, 48);
+          ctx.fillStyle = "#f5c542";
+          ctx.fillRect(8, 9, canvas.width - 16, 4);
+          status.textContent = "SCROLL TEST RUNNING: redraw " + tick + "/49.";
       }
-      paint();
-      setInterval(paint, 250);
-    }());
+      draw();
+      setInterval(draw, 250);
+  }());
   </script>
 </body>
 </html>

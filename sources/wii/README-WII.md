@@ -64,7 +64,7 @@ Done (2026-10-03 packaging round):
   devkitPPC, links against GRRLIB/libogc (the homebrew template link
   line), converts to boot.dol (elf2dol) and stages the HBC-ready SD
   package `build/wii/sdcard/apps/cwebview/` (boot.dol, meta.xml, icon,
-  minified web/, font + cursor assets) from the package.json "wii"
+  minified web/, font + cursor assets) from the package.jsonc "wii"
   manifest section, with progressive build percentages.
 
 Not yet done:
@@ -81,12 +81,12 @@ fail on the desktop, not on the console.
 
 ## Webapp manifest
 
-`package.json` (the webapp manifest) recognizes a `"wii"` section for the
+`package.jsonc` (the webapp manifest) recognizes a `"wii"` section for the
 future packaging values, mirroring the `"vita"` and `"wiiu"` sections -
 e.g. `"icon": "wii/icon.png"`, resolved against the manifest directory
 like the other consoles. `build-wii.sh` consumes it for meta.xml and the
 icon (name/version/author/description/icon), falling back to the common
-top-level aliases so one shared package.json documents all consoles.
+top-level aliases so one shared package.jsonc documents all consoles.
 
 ## Modules on the Wii: .rel files
 
