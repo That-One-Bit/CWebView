@@ -83,11 +83,10 @@ Supported values and compiler variables:
 - **arm64 / ARM64**: `aarch64-w64-mingw32-clang` from llvm-mingw; override with `ARM64_CC`.
 - **arm32 / 32-bit ARM**: `armv7-w64-mingw32-clang` from llvm-mingw; override with `ARM32_CC`.
 
-If the key is absent, the default remains `["x64", "arm64"]`. Architecture names
-are case-insensitive and aliases such as `amd64`, `x86_64`, `i686`, `aarch64`,
-`arm`, and `armv7` are accepted. An unavailable non-x64 toolchain is reported
-and skipped; if x64 is selected but its compiler is missing, the build fails
-with an install/configuration hint. If none of the requested architectures can
+If the key is absent, the build tries `["x86", "x64", "arm32", "arm64"]`; unavailable optional toolchains are skipped (x64 remains required when selected).
+Architecture names are case-insensitive and aliases such as `amd64`, `x86_64`, `i686`, `aarch64`,
+`arm`, and `armv7` are accepted. An unavailable x86/ARM32/ARM64 toolchain is reported and skipped; if x64 is
+selected but its compiler is missing, the build fails with a configuration hint. If none of the requested architectures can
 be built, the build fails instead of reporting success.
 
 The compiler must run on the host machine while targeting the architecture in
@@ -120,18 +119,23 @@ For a Windows-host compiler, add its `bin` folder to Windows `PATH` and run
 the build in a compatible Windows shell; a Windows `.exe` compiler cannot
 be invoked directly as a Linux ELF executable inside WSL. Verify discovery
 with `command -v aarch64-w64-mingw32-clang` (Linux/WSL) or
-`where aarch64-w64-mingw32-clang.exe` (Windows). If the compiler is absent,
-the script intentionally skips ARM64 and still builds x64.
+`where aarch64-w64-mingw32-clang.exe` (Windows). If an optional compiler is absent, the script skips that target and continues
+with the other selected architectures.
 - MSVC: compile `sources/win/*.c` + the shared engine units with
   `cl.exe` and link `gdi32.lib user32.lib shell32.lib ole32.lib
   windowscodecs.lib winhttp.lib` (x64 and ARM64 targets both work).
 
 Output (unified build tree, 2026-10-02):
-`build/windows/<architecture>/CWebView.exe` for each selected and available architecture, each with the minified webapp
-staged as `web/` NEXT TO the executable (the exe loads
-`<app dir>/web/index.html`).
+`build/windows/<architecture>/CWebView.exe` for each selected and available
+architecture. The minified/CWI-packed web payload and CWMenu `.cwm` scripts
+are prepared once under `build/windows/tmp/`, then copied beside each
+executable. Each output contains `web/` and `cwmenu/`; the staged web
+`package.json` retains the runtime `cwv-args` opt-in. Entry points may be
+written as web-relative paths or device-style paths such as
+`app0:/web/index`; extensionless paths resolve to `.html`, `.htm`, or an
+`index.html`/`index.htm` inside a directory.
 
-The desktop gate `desktop_test/build_win_gate.sh` cross-builds both and
+The desktop gate `desktop_test/build_win_gate.sh` cross-builds the available selected architectures and
 verifies each PE's machine type; it SKIPs cleanly on machines without
 the cross toolchains.
 

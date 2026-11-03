@@ -95,6 +95,7 @@ init_app() {
   ask  APP_PAGE        "Webpage (entry file)"         "index.html"
   ask  APP_DIR         "Webapp directory"             "."
   ask  APP_ICON        "Icon (webapp-relative)"       "icon.png"
+  ask  CWV_ARGS        "Runtime switches (cwv-args; blank = none)" ""
 
   echo; cwv_head "Vita keys"
   ask  V_TITLEID       "Title ID (9 chars)"           "CWEBVIEWX"
@@ -142,11 +143,11 @@ HTML
               "$V_TITLEID" "$V_ICON" "$V_WALL" "$V_LOGO" "$V_TEMPLATE" \
               "$V_STORAGE" "$V_LAUNCH" "$V_SFOVER" "$W_ICON" "$W_CURSOR" \
               "$U_ICON" "$U_CURSOR" \
-              "$F_CURSOR" "$F_ZOOM" "$F_SCROLL" "$F_DEVTOOLS" "$F_HISTORY" "$F_DEBUG" <<'PY'
+              "$F_CURSOR" "$F_ZOOM" "$F_SCROLL" "$F_DEVTOOLS" "$F_HISTORY" "$F_DEBUG" "$CWV_ARGS" <<'PY'
 import json, os, sys
 pj, name, short, ver, author, target, desc, page, adir, icon, \
     v_tid, v_icon, v_wall, v_logo, v_tpl, v_store, v_launch, v_sfover, \
-    w_icon, w_cursor, u_icon, u_cursor, f_cur, f_zoom, f_scroll, f_dev, f_hist, f_dbg = sys.argv[1:]
+    w_icon, w_cursor, u_icon, u_cursor, f_cur, f_zoom, f_scroll, f_dev, f_hist, f_dbg, cwv_args = sys.argv[1:]
 
 def feat(x): return x == "true"
 
@@ -158,6 +159,7 @@ data.setdefault("$schema", "./cwebview.schema.json")
 data.update({"name": name, "shorthand": short, "version": ver, "author": author,
              "target": target, "webpage": page, "webappDirectory": adir,
              "description": desc, "icon": icon})
+if cwv_args.strip(): data["cwv-args"] = cwv_args.strip()
 vita = data.setdefault("vita", {})
 vita.update({"name": name, "shorthand": short, "version": ver, "author": author,
              "webpage": page, "webappDirectory": adir, "titleId": v_tid,

@@ -5,6 +5,7 @@ set -euo pipefail
 # (80)) is used by all four build scripts, so green/blue/yellow/red mean
 # the same thing everywhere.  The wiiu_* names stay as thin aliases.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tools/cwv_term.sh"
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tools/cwv_build_common.sh"
 CWV_GCC_COLOR=""; [[ $CWV_USE_COLOR -eq 1 ]] && CWV_GCC_COLOR="-fdiagnostics-color=always"
 wiiu_err()  { cwv_err "$@"; }
 wiiu_warn() { cwv_warn "$@"; }
@@ -228,6 +229,16 @@ PY
   esac
 fi
 
+# Resolve the selected content root before normalizing routes. Wii U's
+# runtime reads webpage from web/package.json, so the staged value must be
+# package-relative (for example index.html), not app0:/web/index.
+WIIU_ENTRY_WEBROOT="${CWV_WEBAPP_OVERRIDE:-${WEBAPP_OVERRIDE:-${CWV_WEBAPP:-${WIIU_WEBAPP:-}}}}"
+if [[ -z "$WIIU_ENTRY_WEBROOT" ]]; then
+  if [[ -d "$ROOT/webapp" ]]; then WIIU_ENTRY_WEBROOT="$ROOT/webapp"
+  elif [[ -d "$ROOT/web" ]]; then WIIU_ENTRY_WEBROOT="$ROOT/web"
+  else WIIU_ENTRY_WEBROOT="$ROOT/test_pages"; fi
+fi
+WIIU_WEBPAGE="$(cwv_resolve_webpage "$WIIU_ENTRY_WEBROOT" "$WIIU_WEBPAGE")"
 # main.c loads file:///app0/<page>; the webapp is staged under web/.
 case "$WIIU_WEBPAGE" in
   web/*) WIIU_APP0_WEBPAGE="$WIIU_WEBPAGE" ;;
@@ -573,7 +584,7 @@ fi
 mkdir -p "$APP/cwmenu"
 cp "$ROOT"/sources/shared/sources/menu/scripts/*.cwm "$APP/cwmenu/"
 
-[[ -f "$WEBAPP/$WIIU_WEBPAGE" ]] || { wiiu_err "[wiiu] ERROR: $WEBAPP has no $WIIU_WEBPAGE (the engine loads $WIIU_APP0_WEBPAGE)."; exit 1; }
+[[ -f "$WEBAPP/$(cwv_webpage_filepart "$WIIU_WEBPAGE")" ]] || { wiiu_err "[wiiu] ERROR: entry page not found: $WEBAPP/$WIIU_WEBPAGE (requested webpage: $WIIU_APP0_WEBPAGE)."; exit 1; }
 cp -r "$WEBAPP" "$APP/web"
 # (83) shared optimization stage (tools/optimize_web.sh): the Wii U now
 # ships the SAME minified + CWI-packed content as the other ports
@@ -581,6 +592,8 @@ cp -r "$WEBAPP" "$APP/web"
 # already removed the console metadata folders.
 # shellcheck disable=SC1091
 source "$ROOT/tools/optimize_web.sh" && optimize_web "$WEBAPP" "$APP/web" wiiu
+cwv_stage_cwv_args "$APP/web" "$PACKAGE_JSON" "$WEBAPP/package.json" "$(dirname "$WEBAPP")/package.json"
+cwv_stage_webpage "$APP/web" "$WIIU_WEBPAGE"
 # Console-specific packaging images (webapp/vita, webapp/wiiu, webapp/wii -
 # icon/wallpaper/start-logo) are consumed at BUILD time only (meta.xml icon
 # above, LiveArea assets in build-vita.sh); the renderer never loads them

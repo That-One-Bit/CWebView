@@ -278,7 +278,7 @@ HTML, CSS, JS-TS and WASM separators and explicit implementation limits.
 
 ## Platform ports
 
-- Windows (AMD64 + ARM64): see [sources/win/README-WIN.md](sources/win/README-WIN.md).
+- Windows (x86, AMD64, ARM32 + ARM64): see [sources/win/README-WIN.md](sources/win/README-WIN.md).
 - Full platform status and the Android / Switch / Unix / Linux roadmap:
   [docs/PORT_ROADMAP.md](docs/PORT_ROADMAP.md).
 

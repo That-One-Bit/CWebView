@@ -11,6 +11,7 @@ set -euo pipefail
 # manifest-driven SD layout (boot.dol, meta.xml, icon, web/, assets/).
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tools/cwv_term.sh"
+source "$ROOT/tools/cwv_build_common.sh"
 CWV_GCC_COLOR=""; [[ $CWV_USE_COLOR -eq 1 ]] && CWV_GCC_COLOR="-fdiagnostics-color=always"
 AUTO_YES=0
 for a in "$@"; do
@@ -266,6 +267,8 @@ CC="$DEVKITPPC/bin/powerpc-eabi-gcc"
 # manifest "webpage" -> the entry page main.c opens (78).  Manifest
 # values are webapp-ROOT relative ("index.html"); the runtime path is
 # package-root relative ("web/index.html").
+WII_WEBPAGE="$(cwv_resolve_webpage "$WII_WEBAPP_DIR" "$WII_WEBPAGE")"
+[[ -f "$WII_WEBAPP_DIR/$(cwv_webpage_filepart "$WII_WEBPAGE")" ]] || { echo "[wii] ERROR: entry page not found: $WII_WEBAPP_DIR/$WII_WEBPAGE" >&2; exit 1; }
 if [[ "$WII_WEBPAGE" == web/* ]]; then WII_APP_WEBPAGE="$WII_WEBPAGE"
 else WII_APP_WEBPAGE="web/$WII_WEBPAGE"; fi
 WII_CFLAGS="-Wall -O2 -DGEKKO -DHW_RVL -mrvl -mcpu=750 -meabi -mhard-float \
@@ -432,6 +435,7 @@ echo "[wii] staging web content ..."
 mkdir -p "$STAGE/web"
 # shellcheck disable=SC1091
 source "$ROOT/tools/optimize_web.sh" && optimize_web "$WII_WEBAPP_DIR" "$STAGE/web" wii
+cwv_stage_cwv_args "$STAGE/web" "$WII_PACKAGE_JSON" "$WII_WEBAPP_DIR/package.json" "$(dirname "$WII_WEBAPP_DIR")/package.json"
 
 # assets: default font + cursor art (+ optional CSS cursor pack)
 cp "$ROOT/assets/font.ttf" "$STAGE/assets/font.ttf"

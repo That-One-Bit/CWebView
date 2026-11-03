@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# Shared build-time helpers used by every platform build.
+
+# Resolve a manifest/CLI entry point to a web-root-relative file path.
+# Accepts browser/device-style paths (app0:/web/index, file:///app0/web/index),
+# ordinary web-relative paths, and extensionless routes.
+cwv_resolve_webpage() {
+  local webroot="$1" requested="$2"
+  if ! command -v python3 >/dev/null 2>&1; then
+    local path suffix candidate
+    path="${requested%%[\?#]*}"
+    suffix="${requested#"$path"}"
+    path="${path//\\//}"
+    case "$path" in
+      file:///app0/*) path="${path#file:///app0/}" ;;
+      file://app0/*)  path="${path#file://app0/}" ;;
+      app0:/*)        path="${path#app0:/}" ;;
+      app0:*)         path="${path#app0:}" ;;
+      file:///*)      path="${path#file:///}" ;;
+    esac
+    path="${path#/}"
+    [[ "$path" == web/* ]] && path="${path#web/}"
+    [[ -z "$path" || "$path" == . ]] && path=index.html
+    for candidate in "$path"; do
+      [[ -f "$webroot/$candidate" ]] && { printf '%s' "$candidate$suffix"; return 0; }
+    done
+    if [[ "${path##*/}" != *.* ]]; then
+      for candidate in "$path.html" "$path.htm" "$path/index.html" "$path/index.htm"; do
+        [[ "$candidate" == ../* || "$candidate" == */../* ]] && continue
+        [[ -f "$webroot/$candidate" ]] && { printf '%s' "$candidate$suffix"; return 0; }
+      done
+      printf '%s' "$path.html$suffix"
+    else
+      printf '%s' "$path$suffix"
+    fi
+    return 0
+  fi
+  python3 - "$webroot" "$requested" <<'PY'
+import os, sys
+root, requested = sys.argv[1:3]
+value = requested.strip().replace('\\', '/')
+# Strip URL query/fragment while resolving the packaged file, then restore it.
+suffix = ''
+cut = len(value)
+for marker in ('?', '#'):
+    pos = value.find(marker)
+    if pos >= 0:
+        cut = min(cut, pos)
+base, suffix = value[:cut], value[cut:]
+for prefix in ('file:///app0/', 'file://app0/', 'app0:/', 'app0:', 'file:///'):
+    if base.startswith(prefix):
+        base = base[len(prefix):]
+        break
+base = base.lstrip('/')
+if base.startswith('web/'):
+    base = base[4:]
+base = os.path.normpath(base).replace('\\', '/')
+if base in ('', '.'):
+    base = 'index.html'
+root = os.path.abspath(root)
+candidates = [base]
+if not os.path.splitext(base.rsplit('/', 1)[-1])[1]:
+    candidates += [base + '.html', base + '.htm', base + '/index.html', base + '/index.htm']
+for candidate in candidates:
+    candidate_path = os.path.abspath(os.path.join(root, candidate))
+    if os.path.commonpath((root, candidate_path)) != root:
+        continue
+    if os.path.isfile(candidate_path):
+        print(candidate + suffix)
+        raise SystemExit(0)
+# Keep the normalized candidate so the caller can produce a useful missing-file error.
+print(candidates[1] + suffix if len(candidates) > 1 else candidates[0] + suffix)
+PY
+}
+
+# Copy only the runtime cwv-args setting into the staged web package manifest.
+# The source manifests remain untouched; existing staged package metadata is kept.
+cwv_stage_cwv_args() {
+  local dest="$1"; shift
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$dest" "$@" <<'PY'
+import json, os, sys, tempfile
+stage, *candidates = sys.argv[1:]
+selected = None
+for path in candidates:
+    if not path or not os.path.isfile(path):
+        continue
+    try:
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        continue
+    value = data.get('cwv-args') if isinstance(data, dict) else None
+    if isinstance(value, str) and value.strip():
+        selected = value.strip()
+        break
+if selected is None:
+    # A valid existing web manifest is already sufficient; do not fabricate a key.
+    raise SystemExit(0)
+os.makedirs(stage, exist_ok=True)
+manifest = os.path.join(stage, 'package.json')
+data = {}
+if os.path.isfile(manifest):
+    try:
+        with open(manifest, encoding='utf-8') as f:
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            data = loaded
+    except (OSError, ValueError):
+        pass
+if data.get('cwv-args') == selected:
+    raise SystemExit(0)
+data['cwv-args'] = selected
+fd, temp = tempfile.mkstemp(prefix='.package-', suffix='.json', dir=stage)
+try:
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    os.replace(temp, manifest)
+finally:
+    if os.path.exists(temp):
+        os.unlink(temp)
+print(f'[cwv-args] staged runtime switches in {manifest}: {selected}')
+PY
+}
+
+# Keep the runtime webpage field aligned with the build-time normalized path.
+# Wii U reads webpage from web/package.json, so a raw app0:/ URL must not
+# survive into the packaged manifest after the entry point has been normalized.
+cwv_stage_webpage() {
+  local dest="$1" page="$2"
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 - "$dest/package.json" "$page" <<'CWV_PAGE_PY'
+import json, os, sys, tempfile
+manifest, page = sys.argv[1:]
+if not os.path.isfile(manifest):
+    raise SystemExit(0)
+try:
+    with open(manifest, encoding='utf-8') as f:
+        data = json.load(f)
+except (OSError, ValueError):
+    raise SystemExit(0)
+if not isinstance(data, dict) or data.get('webpage') == page:
+    raise SystemExit(0)
+data['webpage'] = page
+fd, temp = tempfile.mkstemp(prefix='.package-', suffix='.json', dir=os.path.dirname(manifest))
+try:
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    os.replace(temp, manifest)
+finally:
+    if os.path.exists(temp):
+        os.unlink(temp)
+print(f'[webpage] staged normalized entry point in {manifest}: {page}')
+CWV_PAGE_PY
+}
+
+# Return the physical filename portion of a normalized URL path.
+cwv_webpage_filepart() {
+  local path="$1"
+  path="${path%%\?*}"
+  path="${path%%\#*}"
+  printf '%s' "$path"
+}

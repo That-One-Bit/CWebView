@@ -313,15 +313,20 @@ A project may declare a root-level, space-separated `cwv-args` string in
 ```
 
 The runtime reads this string from the app-root manifest once after an app
-root is selected. These names are experimental requests, not guarantees of
-browser compatibility. At present `beta-enable-canvas` and
-`beta-enable-webgl` are recognized but ignored with a diagnostic because the
-Canvas 2D and WebGL APIs are not implemented. Unknown switches are also
-reported and ignored. Do not add either switch to a normal project expecting
-the corresponding API to work. The option is intentionally absent from the
-shipped example manifest so existing projects retain their current behavior.
+root is selected. Every platform build stages a non-empty value into
+`web/package.json` so the opt-in survives packaging. These names are
+experimental requests, not guarantees of browser compatibility:
+
+- `beta-enable-canvas` enables the currently implemented experimental Canvas
+  2D subset.
+- `beta-enable-webgl` is recognized but ignored because WebGL is not yet
+  implemented.
+- Unknown switches are reported and ignored.
+
+The option is intentionally absent from the shipped example manifest so
+existing projects retain their current behavior.
 
 
 ## Windows target architectures
 
-The Windows builder reads `windowsArchitectures` from `webapp/package.json` (or `windows.architectures`) as an array. Supported targets are `x86`, `x64`, `arm32`, and `arm64`. If omitted, it keeps the backward-compatible default `["x64", "arm64"]`. See `sources/win/README-WIN.md` for compiler names, environment overrides, and skip/failure behavior.
+The Windows builder reads `windowsArchitectures` from `webapp/package.json` (or `windows.architectures`) as an array. Supported targets are `x86`, `x64`, `arm32`, and `arm64`. If omitted, it tries all four targets by default: `["x86", "x64", "arm32", "arm64"]`. Missing optional x86/ARM32/ARM64 toolchains are skipped; x64 remains required when selected. See `sources/win/README-WIN.md` for compiler names, environment overrides, and skip/failure behavior.

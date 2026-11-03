@@ -1,4 +1,4 @@
-/* main.c - CWebView for Windows (AMD64 + ARM64).
+/* main.c - CWebView for Windows (x86, AMD64, ARM32 + ARM64).
  *
  * App loop mirrors the console ports: create the host, wire the built-in
  * ES6 transformer, load <app root>/web/index.html, then pump input into
@@ -345,7 +345,7 @@ static void menu_fill_live(CwvMenuData *d, int frame, float ms)
              "ESM module: built-in ES6 transformer (%s)",
              s_esm_ok ? "self-test pass" : "SELF-TEST FAILED");
     snprintf(d->platform_row_status, sizeof(d->platform_row_status),
-             "Windows platform integration is active (AMD64 + ARM64).");
+             "Windows platform integration is active (x86, AMD64, ARM32 + ARM64).");
 }
 
 /* ------------------------------------------------------------------ */

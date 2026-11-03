@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # CWebView for Windows (user direction 2026-10-01).
 # Cross-builds the native Win32 port for the architectures selected by
-# package.json `windowsArchitectures` (default: ["x64", "arm64"]).
+# package.json `windowsArchitectures` (default: ["x86", "x64", "arm32", "arm64"]).
 # Supported values: x86, x64, arm32, arm64. Each uses a suitable MinGW
 # cross-compiler; missing optional toolchains are reported and skipped.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source tools/cwv_term.sh   # cwd is the project root (cd above)
+source tools/cwv_build_common.sh
 CWV_GCC_COLOR=""; [[ $CWV_USE_COLOR -eq 1 ]] && CWV_GCC_COLOR="-fdiagnostics-color=always"
 
 # (78) -y/--yes: apply the manifest non-interactively.
@@ -135,6 +136,10 @@ WIN_SAVE_PY
   esac
 fi
 
+# The wrapper's --webapp override wins over the manifest/default directory.
+if [ -n "${CWV_WEBAPP_OVERRIDE:-}" ]; then WIN_WEBAPP_DIR="$CWV_WEBAPP_OVERRIDE"; fi
+# Resolve app0:/web/index and extensionless entry paths against the selected web root.
+WIN_WEBPAGE="$(cwv_resolve_webpage "$WIN_WEBAPP_DIR" "$WIN_WEBPAGE")"
 # entry-page define: manifest "webpage" is webapp-ROOT relative; the
 # runtime path is exe-relative ("web/<page>").  Passed to BOTH arches.
 case "$WIN_WEBPAGE" in
@@ -142,14 +147,15 @@ case "$WIN_WEBPAGE" in
   *) WIN_ENTRY="web/$WIN_WEBPAGE" ;;
 esac
 WIN_DEFS="-DCWV_WIN_WEBPAGE=\"$WIN_ENTRY\""
+[[ -f "$WIN_WEBAPP_DIR/$(cwv_webpage_filepart "$WIN_WEBPAGE")" ]] || { echo "webpage entry point not found: $WIN_WEBAPP_DIR/$WIN_WEBPAGE" >&2; exit 1; }
 # (81) app version from the manifest, shown on the menu
 WIN_DEFS="$WIN_DEFS -DCWV_APP_VERSION=\"${META_VERSION:-0.0}\""
 
 # Architectures can be configured in package.json either as a root-level
 # `windowsArchitectures` array or `windows: { architectures: [...] }`.
-# Keep the default compatible with the historical Windows build.
+# Try every supported Windows architecture unless the manifest selects a narrower matrix.
 ROOT=build/windows
-WIN_ARCHS="x64 arm64"
+WIN_ARCHS="x86 x64 arm32 arm64"
 if [ -n "$WIN_PACKAGE_JSON" ] && command -v python3 >/dev/null 2>&1; then
   WIN_ARCHS="$(python3 - "$WIN_PACKAGE_JSON" <<'WIN_ARCHS_PY'
 import json, sys
@@ -161,7 +167,7 @@ value=d.get("windowsArchitectures")
 if value is None and isinstance(d.get("windows"), dict):
     value=d["windows"].get("architectures")
 if value is None:
-    value=["x64", "arm64"]
+    value=["x86", "x64", "arm32", "arm64"]
 if not isinstance(value, list) or not value or not all(isinstance(x, str) for x in value):
     print("Invalid windowsArchitectures: expected a non-empty array of architecture names", file=sys.stderr)
     raise SystemExit(2)
@@ -255,56 +261,49 @@ build_arch() {
     BUILT_ARCHS+=("$arch")
 }
 
-if [ -n "${CWV_WEBAPP_OVERRIDE:-}" ]; then WIN_WEBAPP_DIR="$CWV_WEBAPP_OVERRIDE"; fi
-
-# --- stage the webapp so the exe finds <app dir>/web/index.html ---------
-# BUG 57 (2026-10-02, user report): the pages never got copied for
-# Windows, so the exe had nothing to load. The exe resolves its content
-# from its own directory (see sources/win/main.c), so web/ must sit
-# NEXT TO the binary - the same rule as Vita/Wii U (web/ in the app dir).
-# USER DIRECTION (2026-10-03): do NOT minify the webapp on Windows -
-# stage the original files verbatim (minification stays a console-build
-# choice; the desktop package ships the readable webapp).
-stage_web() {
-    if [ -d "$WIN_WEBAPP_DIR" ]; then
-        mkdir -p "$1/web" "$1/cwmenu"
-        # CWMenu scripts are runtime assets, not compiled into the executable.
-        # Stage them beside web/ so the Windows menu loader can find
-        # <exe-dir>/cwmenu/default.cwm and any linked .cwm files.
-        if [ -d "sources/shared/sources/menu/scripts" ]; then
-            find "sources/shared/sources/menu/scripts" -maxdepth 1 -type f -name '*.cwm' \
-                -exec cp -f {} "$1/cwmenu/" \; \
-                || { echo "failed to stage CWMenu scripts for $1" >&2; exit 1; }
-        fi
-        # (83) shared optimization stage (tools/optimize_web.sh): the Windows
-        # port now ships the same minified + CWI-packed content as the
-        # consoles (previously staged verbatim).  bash subprocess: this
-        # script is POSIX sh.  Failures degrade gracefully inside.
-        bash "tools/optimize_web.sh" "$WIN_WEBAPP_DIR" "$1/web" win && \
-            echo "staged $1/web ($(find "$1/web" -type f | wc -l) files)"
-    else
+# --- prepare one shared web package for every Windows architecture --------
+# Minification/CWI conversion and CWMenu script staging are architecture-
+# independent. Do this once in build/windows/tmp, then copy the finished
+# payload beside each executable.
+WIN_TMP="$ROOT/tmp"
+WIN_TMP_WEB="$WIN_TMP/web"
+WIN_TMP_CWMENU="$WIN_TMP/cwmenu"
+prepare_windows_content() {
+    [[ -d "$WIN_WEBAPP_DIR" ]] || {
         echo "webapp directory not found: $WIN_WEBAPP_DIR" >&2
         exit 1
+    }
+    rm -rf "$WIN_TMP"
+    mkdir -p "$WIN_TMP" "$WIN_TMP_CWMENU"
+    bash "tools/optimize_web.sh" "$WIN_WEBAPP_DIR" "$WIN_TMP_WEB" win
+    if [[ -d "sources/shared/sources/menu/scripts" ]]; then
+        find "sources/shared/sources/menu/scripts" -maxdepth 1 -type f -name '*.cwm' \
+            -exec cp -f {} "$WIN_TMP_CWMENU/" \; \
+            || { echo "failed to stage CWMenu scripts in $WIN_TMP_CWMENU" >&2; exit 1; }
     fi
+    cwv_stage_cwv_args "$WIN_TMP_WEB" "$WIN_PACKAGE_JSON" \
+        "$WIN_WEBAPP_DIR/package.json" "$(dirname "$WIN_WEBAPP_DIR")/package.json"
+    echo "prepared shared Windows content: $WIN_TMP"
+}
+
+stage_windows_content() {
+    local out="$1"
+    rm -rf "$out/web" "$out/cwmenu"
+    cp -a "$WIN_TMP_WEB" "$out/web"
+    cp -a "$WIN_TMP_CWMENU" "$out/cwmenu"
+    echo "staged $out/web ($(find "$out/web" -type f | wc -l) files)"
 }
 
 progress "starting Windows build (architectures: $WIN_ARCHS)" 10
+prepare_windows_content
 BUILT_ARCHS=()
 for arch in $WIN_ARCHS; do build_arch "$arch"; done
 if [ "${#BUILT_ARCHS[@]}" -eq 0 ]; then
-  echo "No Windows architectures were built. Install a selected architecture's cross-compiler." >&2
+  echo "No Windows architectures were built. Check the selected cross-compilers." >&2
   exit 1
 fi
-progress "staging web content next to the executables" 95
-for arch in "${BUILT_ARCHS[@]}"; do stage_web "$ROOT/$arch"; done
-# Keep the selected project's runtime feature manifest beside the executable.
-# When --webapp points at a project subdirectory (e.g. experimental/app/web),
-# its parent package.json controls opt-in features such as cwv-args. Do not
-# overwrite a manifest in the selected web directory or mutate the source.
-if [ -n "${CWV_WEBAPP_OVERRIDE:-}" ] && [ -f "$(dirname "$WIN_WEBAPP_DIR")/package.json" ]; then
-  for arch in "${BUILT_ARCHS[@]}"; do cp "$(dirname "$WIN_WEBAPP_DIR")/package.json" "$ROOT/$arch/package.json"; done
-  echo "staged runtime manifest from $(dirname "$WIN_WEBAPP_DIR")/package.json"
-fi
+progress "staging shared web content beside the executables" 95
+for arch in "${BUILT_ARCHS[@]}"; do stage_windows_content "$ROOT/$arch"; done
 DONE_ARCHS=""
 BUILT_EXES=""; BUILT_WEB=""
 for arch in "${BUILT_ARCHS[@]}"; do

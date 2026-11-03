@@ -3,6 +3,7 @@ set -euo pipefail
 # The script lives IN the project root (sources/ layout) and builds from it.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT/tools/cwv_term.sh"
+source "$ROOT/tools/cwv_build_common.sh"
 VITA_DIR="$ROOT"; BUILD_DIR="$VITA_DIR/build"
 # No fixed codebase paths anywhere: the SDK location resolves as
 #   $VITASDK (explicit) -> /usr/local/vitasdk (existing install)
@@ -313,6 +314,10 @@ if [[ "$WEBAPP_DIR_FROM_META" -eq 1 && "$WEBAPP_DIR" != /* && -n "$PACKAGE_JSON"
   WEBAPP_DIR="$(cd "$(dirname "$PACKAGE_JSON")" && pwd)/$WEBAPP_DIR"
   WEBAPP_DIR="$(cd "$WEBAPP_DIR" 2>/dev/null && pwd || printf '%s' "$WEBAPP_DIR")"
 fi
+# Resolve device-style and extensionless paths after the manifest-relative
+# webappDirectory has been converted to its final filesystem location.
+WEBPAGE="$(cwv_resolve_webpage "$WEBAPP_DIR" "$WEBPAGE")"
+LAUNCH_PAGE="$(cwv_resolve_webpage "$WEBAPP_DIR" "$LAUNCH_PAGE")"
 
 resolve_asset_path(){
   local value="$1"
@@ -432,7 +437,7 @@ fi
 [[ -z "$ICON" || -f "$ICON" ]] || { echo "Icon not found: $ICON" >&2; exit 1; }
 [[ -z "$WALLPAPER" || -f "$WALLPAPER" ]] || { echo "Wallpaper not found: $WALLPAPER" >&2; exit 1; }
 [[ -z "$START_LOGO" || -f "$START_LOGO" ]] || { echo "Start logo not found: $START_LOGO" >&2; exit 1; }
-[[ -f "$WEBAPP_DIR/$WEBPAGE" ]] || { echo "Webpage entry point not found: $WEBAPP_DIR/$WEBPAGE" >&2; exit 1; }
+[[ -f "$WEBAPP_DIR/$(cwv_webpage_filepart "$WEBPAGE")" ]] || { echo "Webpage entry point not found: $WEBAPP_DIR/$WEBPAGE" >&2; exit 1; }
 if [[ "$LAUNCH_PAGE" == "__vita_default_launcher.html" ]]; then
   GENERATE_LAUNCH_PAGE=1
 else
@@ -450,6 +455,7 @@ fi
 MINIFIED_WEBAPP_DIR="$BUILD_DIR/webapp_min"
 # shellcheck disable=SC1091
 source "$ROOT/tools/optimize_web.sh" && optimize_web "$WEBAPP_DIR" "$MINIFIED_WEBAPP_DIR" vita
+cwv_stage_cwv_args "$MINIFIED_WEBAPP_DIR" "$PACKAGE_JSON" "$WEBAPP_DIR/package.json" "$(dirname "$WEBAPP_DIR")/package.json"
 echo "Webapp staged into the VPK copy: $MINIFIED_WEBAPP_DIR"
 # Console-specific packaging images (webapp/vita, webapp/wiiu, webapp/wii)
 # are consumed at BUILD time only (LiveArea icon/bg0/startup above read
