@@ -49,8 +49,8 @@ if not errors:
     print("LIFF compatibility fixture: PASS (isolated)")
     for note in notes:
         print(f"  REQUIREMENT: {note}")
-    print("  CANVAS: opt-in static <canvas> supports getContext('2d'), width/height, fillStyle, globalAlpha, fillRect and clearRect.")
-    print("  LIMITATION: dynamic createElement, paths, text, images, transforms, gradients, image-data and compositing modes are not implemented.")
+    print("  CANVAS: opt-in static <canvas> supports getContext('2d'), width/height, fill/clear/stroke rectangles, paths, curves, arcs/ellipses, affine transforms, alpha, dashed strokes, and line caps/joins.")
+    print("  LIMITATION: dynamic createElement, text, gradients, patterns, drawImage, image-data, clipping paths and full compositing modes are not implemented.")
     print("  WEBGL: context/API is not implemented; its switch remains diagnostic-only.")
     print("  CONFIG: package.jsonc (strict JSON; legacy package.json accepted) cwv-args is parsed once per app-root selection; flags are opt-in and do not change defaults.")
     print("  TEST: desktop_test/build_canvas2d_test.sh exercises the real JS-to-RGBA backing-store path.")

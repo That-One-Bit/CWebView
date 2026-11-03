@@ -163,6 +163,25 @@ int main(int argc, char **argv) {
             }
         }
         {
+            const unsigned char *butt_before = n->canvas_pixels + ((size_t)42 * n->canvas_width + 2u) * 4u;
+            const unsigned char *butt_on = n->canvas_pixels + ((size_t)42 * n->canvas_width + 4u) * 4u;
+            const unsigned char *square_before = n->canvas_pixels + ((size_t)48 * n->canvas_width + 2u) * 4u;
+            const unsigned char *round_side = n->canvas_pixels + ((size_t)54 * n->canvas_width + 2u) * 4u;
+            const unsigned char *round_corner = n->canvas_pixels + ((size_t)56 * n->canvas_width + 2u) * 4u;
+            const unsigned char *miter_tip = n->canvas_pixels + ((size_t)40 * n->canvas_width + 24u) * 4u;
+            const unsigned char *bevel_tip = n->canvas_pixels + ((size_t)48 * n->canvas_width + 16u) * 4u;
+            const unsigned char *round_join = n->canvas_pixels + ((size_t)49 * n->canvas_width + 25u) * 4u;
+            const unsigned char *round_join_corner = n->canvas_pixels + ((size_t)48 * n->canvas_width + 26u) * 4u;
+            if (butt_before[3] != 0 || butt_on[3] != 255 ||
+                square_before[3] != 255 || round_side[3] != 255 ||
+                round_corner[3] != 0 || miter_tip[3] != 255 ||
+                bevel_tip[3] != 0 || round_join[3] != 255 || round_join_corner[3] != 0) {
+                printf("FAIL: cap/join pixels butt=%u on=%u square=%u round=%u corner=%u miter=%u bevel=%u roundJoin=%u roundCorner=%u\n",
+                       butt_before[3],butt_on[3],square_before[3],round_side[3],round_corner[3],miter_tip[3],bevel_tip[3],round_join[3],round_join_corner[3]);
+                return 1;
+            }
+        }
+        {
             const unsigned char *repeat_context_pixel = n->canvas_pixels + 4u * 4u;
             if (repeat_context_pixel[0] != 0x12 || repeat_context_pixel[1] != 0x34 ||
                 repeat_context_pixel[2] != 0x56 || repeat_context_pixel[3] != 255) {
@@ -190,7 +209,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, transformed strokeRect/clearRect, alpha, canvas-bound clipping, RGBA backing store)");
+    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, transformed strokeRect/clearRect, line caps/joins, alpha, canvas-bound clipping, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;
 }

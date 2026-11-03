@@ -759,6 +759,9 @@ static duk_ret_t js_canvas_save(duk_context *ctx) {
     duk_get_prop_string(ctx, -3, "fillStyle"); duk_put_prop_string(ctx, -2, "fillStyle");
     duk_get_prop_string(ctx, -3, "strokeStyle"); duk_put_prop_string(ctx, -2, "strokeStyle");
     duk_get_prop_string(ctx, -3, "lineWidth"); duk_put_prop_string(ctx, -2, "lineWidth");
+    duk_get_prop_string(ctx, -3, "lineCap"); duk_put_prop_string(ctx, -2, "lineCap");
+    duk_get_prop_string(ctx, -3, "lineJoin"); duk_put_prop_string(ctx, -2, "lineJoin");
+    duk_get_prop_string(ctx, -3, "miterLimit"); duk_put_prop_string(ctx, -2, "miterLimit");
     duk_get_prop_string(ctx, -3, "globalAlpha"); duk_put_prop_string(ctx, -2, "globalAlpha");
     duk_get_prop_string(ctx, -3, "lineDashOffset"); duk_put_prop_string(ctx, -2, "lineDashOffset");
     duk_get_prop_string(ctx, -3, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
@@ -780,7 +783,7 @@ static duk_ret_t js_canvas_restore(duk_context *ctx) {
     index = (duk_uarridx_t)(duk_get_length(ctx, -1) - 1);
     duk_get_prop_index(ctx, -1, index);
     if (duk_is_object(ctx, -1)) {
-        const char *properties[] = { "fillStyle", "strokeStyle", "lineWidth", "globalAlpha", "lineDashOffset" };
+        const char *properties[] = { "fillStyle", "strokeStyle", "lineWidth", "lineCap", "lineJoin", "miterLimit", "globalAlpha", "lineDashOffset" };
         size_t i;
         for (i = 0; i < sizeof(properties) / sizeof(properties[0]); i++) {
             duk_get_prop_string(ctx, -1, properties[i]);
@@ -929,43 +932,133 @@ static int js_canvas_path_subpath_end(CwvNode *n, int start) {
     return n->canvas_path_count;
 }
 
-static int js_canvas_clip_line(CwvNode *n, double *ax, double *ay,
-                               double *bx, double *by, double pad) {
-    double dx = *bx - *ax, dy = *by - *ay, t0 = 0.0, t1 = 1.0;
-    double p[4] = { -dx, dx, -dy, dy };
-    double q[4] = { *ax + pad, n->canvas_width + pad - *ax,
-                    *ay + pad, n->canvas_height + pad - *ay };
-    int i;
-    for (i = 0; i < 4; i++) {
-        if (fabs(p[i]) < 1e-12) { if (q[i] < 0.0) return 0; }
-        else {
-            double t = q[i] / p[i];
-            if (p[i] < 0.0) { if (t > t1) return 0; if (t > t0) t0 = t; }
-            else { if (t < t0) return 0; if (t < t1) t1 = t; }
-        }
+
+static void js_canvas_paint_circle(CwvNode *n, double cx, double cy,
+                                   double radius, unsigned color, double alpha) {
+    int x0, y0, x1, y1, x, y;
+    if (!n || radius <= 0.0 || !isfinite(cx) || !isfinite(cy)) return;
+    x0 = (int)floor(cx - radius); y0 = (int)floor(cy - radius);
+    x1 = (int)ceil(cx + radius); y1 = (int)ceil(cy + radius);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= n->canvas_width) x1 = n->canvas_width - 1;
+    if (y1 >= n->canvas_height) y1 = n->canvas_height - 1;
+    for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
+        double dx = x - cx, dy = y - cy;
+        if (dx * dx + dy * dy <= radius * radius + 1.0e-9)
+            js_canvas_paint_bounds(n, x, y, x + 1, y + 1, color, alpha);
     }
-    *bx = *ax + t1 * dx; *by = *ay + t1 * dy;
-    *ax = *ax + t0 * dx; *ay = *ay + t0 * dy;
-    return 1;
 }
 
-static void js_canvas_stroke_line(CwvNode *n, double ax, double ay, double bx, double by,
-                                  unsigned color, double alpha, double width) {
-    double dx, dy, steps;
-    int i, radius=(int)floor((width-1.0)/2.0);
-    if (!js_canvas_clip_line(n, &ax, &ay, &bx, &by, width + 1.0)) return;
-    dx=bx-ax; dy=by-ay; steps=fmax(fabs(dx),fabs(dy));
-    if (steps < 1.0) steps=1.0;
-    for (i=0;i<=(int)steps;i++) {
-        double t=(double)i/steps, px=ax+dx*t, py=ay+dy*t;
-        int x0=(int)floor(px+0.5)-radius, y0=(int)floor(py+0.5)-radius;
-        int x1=x0+2*radius+1, y1=y0+2*radius+1;
-        if (x0 < 0) x0 = 0;
-        if (y0 < 0) y0 = 0;
-        if (x1 > n->canvas_width) x1 = n->canvas_width;
-        if (y1 > n->canvas_height) y1 = n->canvas_height;
-        js_canvas_paint_bounds(n, x0, y0, x1, y1, color, alpha);
+static void js_canvas_paint_triangle(CwvNode *n,
+                                    double ax, double ay, double bx, double by,
+                                    double cx, double cy, unsigned color, double alpha) {
+    double area = (bx-ax)*(cy-ay) - (by-ay)*(cx-ax);
+    int x0, y0, x1, y1, x, y;
+    if (!n || fabs(area) < 1.0e-9) return;
+    x0 = (int)floor(fmin(ax, fmin(bx, cx)));
+    y0 = (int)floor(fmin(ay, fmin(by, cy)));
+    x1 = (int)ceil(fmax(ax, fmax(bx, cx)));
+    y1 = (int)ceil(fmax(ay, fmax(by, cy)));
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= n->canvas_width) x1 = n->canvas_width - 1;
+    if (y1 >= n->canvas_height) y1 = n->canvas_height - 1;
+    for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
+        double px=x, py=y;
+        double e1=(bx-ax)*(py-ay)-(by-ay)*(px-ax);
+        double e2=(cx-bx)*(py-by)-(cy-by)*(px-bx);
+        double e3=(ax-cx)*(py-cy)-(ay-cy)*(px-cx);
+        if ((e1 >= -1.0e-8 && e2 >= -1.0e-8 && e3 >= -1.0e-8) ||
+            (e1 <=  1.0e-8 && e2 <=  1.0e-8 && e3 <=  1.0e-8))
+            js_canvas_paint_bounds(n, x, y, x + 1, y + 1, color, alpha);
     }
+}
+
+/* Rasterize a segment with the Canvas lineCap rule.  Integer pixel positions
+ * are used consistently with the existing non-antialiased rasterizer. */
+static void js_canvas_stroke_line(CwvNode *n, double ax, double ay, double bx, double by,
+                                  unsigned color, double alpha, double width,
+                                  int cap_start, int cap_end) {
+    double dx=bx-ax, dy=by-ay, length2=dx*dx+dy*dy, length=sqrt(length2);
+    double radius=width*0.5, extension=0.0;
+    int x0, y0, x1, y1, x, y;
+    if (length < 1.0e-9) {
+        if (cap_start == 2 || cap_end == 2)
+            js_canvas_paint_circle(n, ax, ay, radius, color, alpha);
+        return;
+    }
+    if (cap_start == 1 || cap_end == 1) extension = radius;
+    x0=(int)floor(fmin(ax,bx)-radius-extension-1.0);
+    y0=(int)floor(fmin(ay,by)-radius-extension-1.0);
+    x1=(int)ceil(fmax(ax,bx)+radius+extension+1.0);
+    y1=(int)ceil(fmax(ay,by)+radius+extension+1.0);
+    if (x0 < 0) x0=0;
+    if (y0 < 0) y0=0;
+    if (x1 >= n->canvas_width) x1=n->canvas_width-1;
+    if (y1 >= n->canvas_height) y1=n->canvas_height-1;
+    for (y=y0; y<=y1; y++) for (x=x0; x<=x1; x++) {
+        double px=x-ax, py=y-ay;
+        double t=(px*dx+py*dy)/length2;
+        double qx, qy, distance2;
+        if (t < 0.0) {
+            if (cap_start == 0) continue;
+            if (cap_start == 1) {
+                if (t < -radius/length) continue;
+                qx=px - t*dx; qy=py - t*dy;
+            } else { qx=px; qy=py; }
+        } else if (t > 1.0) {
+            if (cap_end == 0) continue;
+            if (cap_end == 1) {
+                if (t > 1.0+radius/length) continue;
+                qx=px - (t-1.0)*dx; qy=py - (t-1.0)*dy;
+            } else {
+                qx=px-dx; qy=py-dy;
+            }
+        } else { qx=px-t*dx; qy=py-t*dy; }
+        distance2=qx*qx+qy*qy;
+        if (distance2 <= radius*radius+1.0e-9)
+            js_canvas_paint_bounds(n,x,y,x+1,y+1,color,alpha);
+    }
+}
+
+/* Fill the outside wedge at a connected pair of segments.  The miter is
+ * bounded by miterLimit; an excessive miter falls back to a bevel. */
+static void js_canvas_stroke_join(CwvNode *n, double ax, double ay,
+                                  double vx, double vy, double bx, double by,
+                                  double radius, int join, double miter_limit,
+                                  unsigned color, double alpha) {
+    double l1=hypot(vx-ax,vy-ay), l2=hypot(bx-vx,by-vy);
+    double d1x,d1y,d2x,d2y,cross,side,n1x,n1y,n2x,n2y;
+    double p1x,p1y,p2x,p2y, mx,my, denom, scale;
+    if (l1 < 1.0e-9 || l2 < 1.0e-9) return;
+    d1x=(vx-ax)/l1; d1y=(vy-ay)/l1;
+    d2x=(bx-vx)/l2; d2y=(by-vy)/l2;
+    cross=d1x*d2y-d1y*d2x;
+    if (fabs(cross) < 1.0e-8) return;
+    if (join == 2) { js_canvas_paint_circle(n,vx,vy,radius,color,alpha); return; }
+    side = cross > 0.0 ? -1.0 : 1.0;
+    n1x=-d1y*side; n1y=d1x*side;
+    n2x=-d2y*side; n2y=d2x*side;
+    p1x=vx+n1x*radius; p1y=vy+n1y*radius;
+    p2x=vx+n2x*radius; p2y=vy+n2y*radius;
+    if (join == 0) {
+        js_canvas_paint_triangle(n,vx,vy,p1x,p1y,p2x,p2y,color,alpha);
+        return;
+    }
+    denom=1.0+n1x*n2x+n1y*n2y;
+    if (denom < 1.0e-8) {
+        js_canvas_paint_triangle(n,vx,vy,p1x,p1y,p2x,p2y,color,alpha);
+        return;
+    }
+    scale=radius*sqrt(2.0/denom);
+    if (!isfinite(scale) || scale > radius*miter_limit) {
+        js_canvas_paint_triangle(n,vx,vy,p1x,p1y,p2x,p2y,color,alpha);
+        return;
+    }
+    mx=vx+(n1x+n2x)*(radius/denom);
+    my=vy+(n1y+n2y)*(radius/denom);
+    js_canvas_paint_triangle(n,p1x,p1y,mx,my,p2x,p2y,color,alpha);
 }
 
 static duk_ret_t js_canvas_set_line_dash(duk_context *ctx) {
@@ -1004,17 +1097,17 @@ static void js_canvas_stroke_dashed_line(CwvNode *n, double ax, double ay,
                                          double bx, double by, unsigned color,
                                          double alpha, double width,
                                          const double *dash, int dash_count,
-                                         double offset) {
+                                         double offset, int cap) {
     double dx=bx-ax, dy=by-ay, length=sqrt(dx*dx+dy*dy);
     double total=0.0, position, remaining;
     int i, index=0, draw=1, guard=0;
     if (length <= 1.0e-9) {
-        if (!dash_count) js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width);
+        if (!dash_count) js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width,cap,cap);
         return;
     }
-    if (!dash_count) { js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width); return; }
+    if (!dash_count) { js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width,cap,cap); return; }
     for(i=0;i<dash_count;i++) total += dash[i];
-    if (total <= 1.0e-9) { js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width); return; }
+    if (total <= 1.0e-9) { js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width,cap,cap); return; }
     if (offset < 0.0) { offset = fmod(-offset,total); if (offset > 0.0) offset = total-offset; }
     else offset = fmod(offset,total);
     position=0.0;
@@ -1033,7 +1126,7 @@ static void js_canvas_stroke_dashed_line(CwvNode *n, double ax, double ay,
         if (step <= 1.0e-9) { index=(index+1)%dash_count; draw=!draw; remaining=dash[index]; continue; }
         if (position+step > length) step=length-position;
         t0=position/length; t1=(position+step)/length;
-        if (draw) js_canvas_stroke_line(n,ax+dx*t0,ay+dy*t0,ax+dx*t1,ay+dy*t1,color,alpha,width);
+        if (draw) js_canvas_stroke_line(n,ax+dx*t0,ay+dy*t0,ax+dx*t1,ay+dy*t1,color,alpha,width,cap,cap);
         position+=step; remaining-=step;
         if (remaining <= 1.0e-9) { index=(index+1)%dash_count; draw=!draw; remaining=dash[index]; }
     }
@@ -1041,7 +1134,8 @@ static void js_canvas_stroke_dashed_line(CwvNode *n, double ax, double ay,
 
 static duk_ret_t js_canvas_stroke(duk_context *ctx) {
     CwvNode *n=js_canvas_node(ctx,NULL); int i, end, dash_count=0;
-    double width=1.0, dash[64], dash_offset=0.0;
+    double width=1.0, dash[64], dash_offset=0.0, miter_limit=10.0;
+    int cap=0, join=1;
     unsigned color; double alpha;
     if (!n || n->canvas_path_count<2) return 0;
     duk_push_this(ctx); duk_get_prop_string(ctx,-1,"lineWidth"); if(duk_is_number(ctx,-1))width=duk_get_number(ctx,-1); duk_pop(ctx);
@@ -1051,7 +1145,17 @@ static duk_ret_t js_canvas_stroke(duk_context *ctx) {
         duk_uarridx_t di, dc=(duk_uarridx_t)duk_get_length(ctx,-1);
         if (dc <= 32) for(di=0;di<dc;di++) { duk_get_prop_index(ctx,-1,di); dash[dash_count++]=duk_get_number_default(ctx,-1,0.0); duk_pop(ctx); }
     }
+    duk_pop(ctx); /* discard the dash array before reading context properties */
+    duk_get_prop_string(ctx,-1,"lineCap");
+    { const char *v=duk_safe_to_string(ctx,-1); if (!strcmp(v,"square")) cap=1; else if (!strcmp(v,"round")) cap=2; }
+    duk_pop(ctx);
+    duk_get_prop_string(ctx,-1,"lineJoin");
+    { const char *v=duk_safe_to_string(ctx,-1); if (!strcmp(v,"bevel")) join=0; else if (!strcmp(v,"round")) join=2; }
+    duk_pop(ctx);
+    duk_get_prop_string(ctx,-1,"miterLimit");
+    if (duk_is_number(ctx,-1)) miter_limit=duk_get_number(ctx,-1);
     duk_pop_2(ctx);
+    if (!isfinite(miter_limit) || miter_limit < 1.0) miter_limit=10.0;
     if (dash_count & 1) { int di; for(di=0;di<dash_count;di++) dash[di+dash_count]=dash[di]; dash_count*=2; }
     if (!isfinite(dash_offset)) dash_offset=0.0;
     if (!isfinite(width) || width <= 0.0) return 0;
@@ -1060,14 +1164,43 @@ static duk_ret_t js_canvas_stroke(duk_context *ctx) {
     for(i=0;i<n->canvas_path_count;) {
         double path_distance=0.0;
         end=js_canvas_path_subpath_end(n,i);
+        {
+        int closed = end - i >= 3 &&
+            fabs(n->canvas_path[i].x-n->canvas_path[end-1].x) < 1.0e-9 &&
+            fabs(n->canvas_path[i].y-n->canvas_path[end-1].y) < 1.0e-9;
         for(int j=i+1;j<end;j++) {
             double dx=n->canvas_path[j].x-n->canvas_path[j-1].x;
             double dy=n->canvas_path[j].y-n->canvas_path[j-1].y;
-            js_canvas_stroke_dashed_line(n,n->canvas_path[j-1].x,n->canvas_path[j-1].y,
-                                         n->canvas_path[j].x,n->canvas_path[j].y,
-                                         color,alpha,width,dash,dash_count,
-                                         dash_offset+path_distance);
+            if (dash_count) {
+                js_canvas_stroke_dashed_line(n,n->canvas_path[j-1].x,n->canvas_path[j-1].y,
+                                             n->canvas_path[j].x,n->canvas_path[j].y,
+                                             color,alpha,width,dash,dash_count,
+                                             dash_offset+path_distance,cap);
+            } else {
+                int first = !closed && (j == i + 1);
+                int last = !closed && (j == end - 1);
+                js_canvas_stroke_line(n,n->canvas_path[j-1].x,n->canvas_path[j-1].y,
+                                      n->canvas_path[j].x,n->canvas_path[j].y,
+                                      color,alpha,width,first?cap:0,last?cap:0);
+            }
             path_distance += sqrt(dx*dx+dy*dy);
+        }
+        if (!dash_count && end - i >= 3) {
+            int first_vertex = closed ? i : i + 1;
+            int last_vertex = end - 2;
+            int v;
+            for (v=first_vertex; v<=last_vertex; v++) {
+                int prev = v - 1, next = v + 1;
+                if (closed && v == i) prev = end - 2;
+                if (closed && v == end - 1) continue;
+                if (closed && v == i) next = i + 1;
+                if (prev >= i && next < end)
+                    js_canvas_stroke_join(n,n->canvas_path[prev].x,n->canvas_path[prev].y,
+                                          n->canvas_path[v].x,n->canvas_path[v].y,
+                                          n->canvas_path[next].x,n->canvas_path[next].y,
+                                          width*0.5,join,miter_limit,color,alpha);
+            }
+        }
         }
         i=end;
     }
@@ -1377,6 +1510,9 @@ static void js_canvas_resize(duk_context *ctx, CwvNode *n, int node_index,
             duk_put_prop_string(ctx, -2, "strokeStyle");
             duk_push_number(ctx, 1.0);
             duk_put_prop_string(ctx, -2, "lineWidth");
+            duk_push_string(ctx, "butt"); duk_put_prop_string(ctx, -2, "lineCap");
+            duk_push_string(ctx, "miter"); duk_put_prop_string(ctx, -2, "lineJoin");
+            duk_push_number(ctx, 10.0); duk_put_prop_string(ctx, -2, "miterLimit");
             duk_push_number(ctx, 0.0);
             duk_put_prop_string(ctx, -2, "lineDashOffset");
             duk_push_array(ctx);
@@ -1440,6 +1576,9 @@ static duk_ret_t js_el_get_context(duk_context *ctx) {
     duk_push_number(ctx, 1.0); duk_put_prop_string(ctx, -2, "globalAlpha");
     duk_push_string(ctx, "#000000"); duk_put_prop_string(ctx, -2, "strokeStyle");
     duk_push_number(ctx, 1.0); duk_put_prop_string(ctx, -2, "lineWidth");
+    duk_push_string(ctx, "butt"); duk_put_prop_string(ctx, -2, "lineCap");
+    duk_push_string(ctx, "miter"); duk_put_prop_string(ctx, -2, "lineJoin");
+    duk_push_number(ctx, 10.0); duk_put_prop_string(ctx, -2, "miterLimit");
     duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "lineDashOffset");
     duk_push_array(ctx); duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
     { const double identity[6] = {1.0,0.0,0.0,1.0,0.0,0.0};

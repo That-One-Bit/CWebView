@@ -1,11 +1,13 @@
 <!doctype html><html><body>
-<canvas id="surface" width="32" height="40"></canvas>
+<canvas id="surface" width="32" height="64"></canvas>
 <canvas id="resize-check" width="4" height="4"></canvas>
 <script>
 var surface = document.getElementById("surface");
-if (surface.width !== 32 || surface.height !== 40) throw new Error("Canvas dimensions incorrect");
+if (surface.width !== 32 || surface.height !== 64) throw new Error("Canvas dimensions incorrect");
 var ctx = surface.getContext("2d");
 if (!ctx) throw new Error("Canvas 2D context missing");
+if (ctx.lineCap !== "butt" || ctx.lineJoin !== "miter" || ctx.miterLimit !== 10)
+    throw new Error("Canvas default stroke state was incorrect");
 /* Non-finite angle spans must be rejected without unbounded normalization. */
 ctx.beginPath();
 ctx.arc(0, 0, 1, -1e308, 1e308, false);
@@ -130,17 +132,51 @@ ctx.strokeRect(18, 32, 2, 2);
 ctx.clearRect(18, 32, 2, 2);
 ctx.stroke();
 
+
+/* Canvas line caps: butt is the default, square extends by half-width,
+ * and round uses a circular endpoint. */
+ctx.setLineDash([]);
+ctx.strokeStyle = "#ffffff";
+ctx.lineWidth = 4;
+ctx.lineCap = "butt";
+ctx.beginPath(); ctx.moveTo(4, 42); ctx.lineTo(8, 42); ctx.stroke();
+ctx.lineCap = "square";
+ctx.beginPath(); ctx.moveTo(4, 48); ctx.lineTo(8, 48); ctx.stroke();
+ctx.lineCap = "round";
+ctx.beginPath(); ctx.moveTo(4, 54); ctx.lineTo(8, 54); ctx.stroke();
+/* A 90-degree miter join extends to the outer intersection. */
+ctx.lineCap = "butt";
+ctx.lineJoin = "miter";
+ctx.lineWidth = 4;
+ctx.beginPath(); ctx.moveTo(18, 42); ctx.lineTo(22, 42); ctx.lineTo(22, 46); ctx.stroke();
+/* Bevel truncates the outer corner; round uses a circular join. */
+ctx.lineJoin = "bevel";
+ctx.beginPath(); ctx.moveTo(10, 50); ctx.lineTo(14, 50); ctx.lineTo(14, 54); ctx.stroke();
+ctx.lineJoin = "round";
+ctx.beginPath(); ctx.moveTo(20, 50); ctx.lineTo(24, 50); ctx.lineTo(24, 54); ctx.stroke();
+/* save()/restore() include cap, join, and miter limit. */
+ctx.save();
+ctx.lineCap = "round"; ctx.lineJoin = "bevel"; ctx.miterLimit = 2;
+ctx.restore();
+if (ctx.lineCap !== "butt" || ctx.lineJoin !== "miter" || ctx.miterLimit !== 10)
+    throw new Error("Canvas stroke state was not restored");
+
 var resetCanvas = document.getElementById("resize-check");
 var resetContext = resetCanvas.getContext("2d");
 resetContext.fillStyle = "#00ff00";
 resetContext.globalAlpha = 0.25;
+resetContext.lineCap = "round";
+resetContext.lineJoin = "bevel";
+resetContext.miterLimit = 3;
 resetContext.save();
 resetContext.fillStyle = "#ff0000";
 resetCanvas.width = resetCanvas.width;
 resetContext.restore();
 if (resetCanvas.getContext("2d") !== resetContext ||
     resetContext.fillStyle !== "#000000" || resetContext.globalAlpha !== 1 ||
-    resetContext.strokeStyle !== "#000000" || resetContext.lineWidth !== 1)
+    resetContext.strokeStyle !== "#000000" || resetContext.lineWidth !== 1 ||
+    resetContext.lineCap !== "butt" || resetContext.lineJoin !== "miter" ||
+    resetContext.miterLimit !== 10)
     throw new Error("Canvas dimension assignment did not reset context state");
 </script>
 </body></html>

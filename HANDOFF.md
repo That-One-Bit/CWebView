@@ -1,3 +1,10 @@
+## 2026-11-03 — Canvas stroke geometry and state
+
+- Added `lineCap` (`butt`, `square`, `round`), `lineJoin` (`miter`, `bevel`, `round`), and `miterLimit` to the opt-in Canvas 2D context. Stroke geometry now rasterizes cap extensions and join wedges; over-limit miters fall back to bevels. Dashed stroke segments use the selected cap style.
+- Added save/restore and canvas-resize handling for the new drawing-state properties. Expanded both manifest-layout regression fixtures with pixel assertions for butt/square/round caps and miter joins; refreshed the cross-platform smoke page and compatibility notes.
+- Validation passed: Canvas fixtures (both manifest layouts), shared-source, production/debug main, Wii, Wii U, Vita keyboard/mouse, C99/C11 portability, LIFF structural compatibility, and cwv-args parser gates. No native console SDK package or hardware run was performed in this environment.
+- Remaining Canvas work includes clipping paths, gradients/patterns, `drawImage`, text, and pixel APIs. Continue the agreed order: finish the practical Canvas subset, then audio, then video; WebGL remains separate.
+
 ## 2026-11-02 — developer-managed dependencies and Canvas ellipse support
 
 - Removed host-package, devkitPro pacman, VitaSDK bootstrap/update, port installation, optional WUHB package installation, and Wii GRRLIB clone/build flows from the platform build scripts. Build scripts now use the developer's existing toolchain; missing SDK components are reported as missing files/tools or left to compiler/linker diagnostics. Metadata prompts and optional packaging behavior remain.
@@ -37,7 +44,7 @@
 - Updated both manifest-layout Canvas fixtures to exercise a filled triangle, quadratic curve, Bézier curve, arc outline, and an extreme-coordinate clipped line. The tests also assert that the arc outline leaves its center transparent.
 - Updated `docs/canvas_vita_smoke.html` and `docs/CANVAS_VITA_TEST.md` to exercise the new APIs on real hardware.
 - Validation: Canvas fixture test passes for both manifest layouts; ASan/UBSan Canvas runs pass; shared-source, production/debug main, Vita keyboard/mouse, Wii, Wii U, position-edge, JS, path, and diff gates pass. Windows cross-build was skipped because MinGW is not installed. Native Vita SDK compilation and physical Vita validation of path/curve rendering remain pending.
-- Known limitations: curve and arc smoothness is approximate; path fills currently use the even-odd rule; full Canvas 2D semantics, joins/caps, transforms, gradients, text, image drawing, and WebGL are not implemented by this increment.
+- Known limitations at that earlier increment: curve and arc smoothness is approximate; path fills currently use the even-odd rule; gradients, text, image drawing, clipping paths, and WebGL are not implemented by that increment. Transforms and line caps/joins were added in later updates.
 ## Latest HTML/CSS parser audit (2026-10-23)
 
 - The HTML scanner now finds tag endings outside quoted attribute values. An apostrophe inside an unquoted attribute value no longer starts a quote state.
