@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
             const unsigned char *curve = n->canvas_pixels + ((size_t)13 * n->canvas_width + 3u) * 4u;
             const unsigned char *arc = n->canvas_pixels + ((size_t)16 * n->canvas_width + 22u) * 4u;
             const unsigned char *arc_center = n->canvas_pixels + ((size_t)16 * n->canvas_width + 20u) * 4u;
-            const unsigned char *bezier = n->canvas_pixels + ((size_t)13 * n->canvas_width + 12u) * 4u;
+            const unsigned char *bezier = n->canvas_pixels + ((size_t)13 * n->canvas_width + 13u) * 4u;
             const unsigned char *clipped_line = n->canvas_pixels + ((size_t)22 * n->canvas_width + 16u) * 4u;
             if (triangle[2] != 255 || triangle[3] != 255) {
                 printf("FAIL: path fill pixel was %u,%u,%u,%u\n", triangle[0], triangle[1], triangle[2], triangle[3]);
@@ -97,6 +97,33 @@ int main(int argc, char **argv) {
                 }
             }
             {
+                const unsigned char *transformed_rect = n->canvas_pixels + ((size_t)21 * n->canvas_width + 4u) * 4u;
+                if (transformed_rect[0] != 0xab || transformed_rect[1] != 0xcd ||
+                    transformed_rect[2] != 0xef || transformed_rect[3] != 255) {
+                    printf("FAIL: transformed fillRect pixel was %u,%u,%u,%u\n",
+                           transformed_rect[0],transformed_rect[1],transformed_rect[2],transformed_rect[3]);
+                    return 1;
+                }
+            }
+            {
+                const unsigned char *dash_on = n->canvas_pixels + ((size_t)20 * n->canvas_width + 10u) * 4u;
+                const unsigned char *dash_off = n->canvas_pixels + ((size_t)20 * n->canvas_width + 13u) * 4u;
+                if (dash_on[1] != 255 || dash_on[2] != 136 || dash_on[3] != 255 || dash_off[3] != 0) {
+                    printf("FAIL: dashed stroke on/off pixels were %u,%u,%u,%u / %u,%u,%u,%u\n",
+                           dash_on[0],dash_on[1],dash_on[2],dash_on[3],dash_off[0],dash_off[1],dash_off[2],dash_off[3]);
+                    return 1;
+                }
+            }
+            {
+                const unsigned char *transformed = n->canvas_pixels + ((size_t)18 * n->canvas_width + 4u) * 4u;
+                if (transformed[0] != 0xab || transformed[1] != 0xcd ||
+                    transformed[2] != 0xef || transformed[3] != 255) {
+                    printf("FAIL: transformed path pixel was %u,%u,%u,%u\n",
+                           transformed[0], transformed[1], transformed[2], transformed[3]);
+                    return 1;
+                }
+            }
+            {
                 const unsigned char *restored = n->canvas_pixels + ((size_t)11 * n->canvas_width + 27u) * 4u;
                 if (restored[0] != 255 || restored[1] != 0 || restored[2] != 0 || restored[3] != 255) {
                     printf("FAIL: save()/restore() state was %u,%u,%u,%u\n", restored[0], restored[1], restored[2], restored[3]);
@@ -132,7 +159,7 @@ int main(int argc, char **argv) {
             }
         }
     }
-    puts("Canvas 2D test: PASS (context identity, path/rect fill, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, alpha, clipping, RGBA backing store)");
+    puts("Canvas 2D test: PASS (context identity, path/rect fill, affine transforms, dashed strokes, save/restore, quadratic/Bézier curves, arcs/ellipses, fill/stroke/clear rectangles, alpha, clipping, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;
 }

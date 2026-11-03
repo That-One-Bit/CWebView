@@ -20,7 +20,7 @@ The runtime checks both `<app-dir>/package.json` and `<app-dir>/web/package.json
 
 ## What the page tests
 
-The first canvas tests colored rectangles, alpha compositing, clearing, rectangle outlines, path filling, `rect()` and saved-state restoration, quadratic and cubic Bézier curves, circular and elliptical arcs, and context identity. The second canvas is intentionally placed after a tall spacer and redraws continuously. Scroll through it and check that:
+The first canvas tests colored rectangles, alpha compositing, clearing, rectangle outlines, path filling, `rect()` and saved-state restoration, quadratic and cubic Bézier curves, circular and elliptical arcs, context identity, affine transforms, and dashed strokes. The second canvas is intentionally placed after a tall spacer and redraws continuously. Scroll through it and check that:
 
 - the canvas follows its normal document position rather than sticking to the screen;
 - partial visibility at the viewport edges does not produce jumps or obvious drawing outside the canvas;
@@ -32,11 +32,11 @@ This visual test cannot prove pixel-perfect browser parity. Please record the pl
 
 ## Current implementation and limits
 
-Implemented context methods: `getContext("2d")`, `fillRect()`, `strokeRect()`, `clearRect()`, `beginPath()`, `moveTo()`, `lineTo()`, `closePath()`, `rect()`, `save()`, `restore()`, `quadraticCurveTo()`, `bezierCurveTo()`, `arc()`, `ellipse()`, `fill()`, and `stroke()`.
+Implemented context methods: `getContext("2d")`, `fillRect()`, `strokeRect()`, `clearRect()`, `beginPath()`, `moveTo()`, `lineTo()`, `closePath()`, `rect()`, `save()`, `restore()`, `quadraticCurveTo()`, `bezierCurveTo()`, `arc()`, `ellipse()`, `fill()`, `stroke()`, `translate()`, `rotate()`, `scale()`, `transform()`, `setTransform()`, `resetTransform()`, `getTransform()`, `setLineDash()`, and `getLineDash()`.
 
-Implemented context properties: `fillStyle`, `strokeStyle`, `lineWidth`, and `globalAlpha`. `save()`/`restore()` preserve these supported properties only; transforms, clipping regions, and compositing modes are not implemented. Ellipses and curves are flattened into bounded line segments. Assigning the canvas `width` or `height` resets its bitmap, supported context properties, and saved-state stack. Canvas backing dimensions are bounded to 1024 × 768.
+Implemented context properties: `fillStyle`, `strokeStyle`, `lineWidth`, `globalAlpha`, and `lineDashOffset`. `save()`/`restore()` preserve the implemented transform, dash, and style state. Affine transforms are applied when path points are recorded and to `fillRect()`; `strokeRect()` and `clearRect()` are still axis-aligned. Dashed strokes support bounded patterns and offsets. Line caps/joins and clipping paths remain unimplemented. Ellipses and curves are flattened into bounded line segments. Assigning the canvas `width` or `height` resets its bitmap, supported context properties, transform, dash pattern, and saved-state stack. Canvas backing dimensions are bounded to 1024 × 768.
 
-The current path implementation uses bounded line-segment approximations for curves and ellipses, a simple even-odd fill rule, and software rasterization. It does not yet implement transforms, text, gradients, patterns, image drawing, pixel reads/writes, clipping paths, line caps/joins, dashes, compositing modes, full browser compositing semantics, or WebGL. Alpha is composited into the software backing store using CWV's current pixel-compositing approach; it is not a complete implementation of browser compositing semantics.
+The current path implementation uses bounded line-segment approximations for curves and ellipses, a simple even-odd fill rule, and software rasterization. Text, gradients, patterns, image drawing, pixel reads/writes, clipping paths, line caps/joins, compositing modes, full browser compositing semantics, and WebGL are not yet implemented. Alpha is composited into the software backing store using CWV's current pixel-compositing approach; it is not a complete implementation of browser compositing semantics.
 
 ## Platform implementation notes
 

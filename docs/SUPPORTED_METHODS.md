@@ -102,13 +102,17 @@ behavior and event limitations.
 Canvas 2D is an opt-in experimental subset (`cwv-args: beta-enable-canvas`). Dirty canvas frames reuse their existing texture where supported; resizing the canvas recreates the backing texture. The current optimization reduces per-frame allocation churn but still uploads the full backing bitmap when dirty.
 The current context supports `getContext("2d")`, `fillRect`, `strokeRect`,
 `clearRect`, `beginPath`, `moveTo`, `lineTo`, `closePath`, `rect`,
-`quadraticCurveTo`, `bezierCurveTo`, `arc`, `ellipse`, `save`, `restore`, `fill`, and `stroke`; properties are
-`fillStyle`, `strokeStyle`, `lineWidth`, and `globalAlpha`. Curves are approximated
-with line segments, and transforms, text, gradients, patterns, image drawing,
-pixel APIs, clipping paths, full compositing semantics, WebGL,
-workers and complete browser DOM coverage are not supplied. See
-`docs/CANVAS_VITA_TEST.md` for the shared implementation, platform upload paths,
-and a scrolling/redraw hardware test.
+`quadraticCurveTo`, `bezierCurveTo`, `arc`, `ellipse`, `save`, `restore`, `fill`,
+`stroke`, `translate`, `rotate`, `scale`, `transform`, `setTransform`,
+`resetTransform`, `getTransform`, `setLineDash`, and `getLineDash`. Properties
+include `fillStyle`, `strokeStyle`, `lineWidth`, `globalAlpha`, and
+`lineDashOffset`. Affine transforms are applied to path commands and `fillRect`;
+`strokeRect` and `clearRect` remain axis-aligned. Dashed strokes are supported,
+but line caps/joins and clipping paths are not yet implemented. Curves are
+approximated with bounded line segments. Text, gradients, patterns, image drawing,
+pixel APIs, full compositing semantics, WebGL, workers and complete browser DOM
+coverage are not supplied. See `docs/CANVAS_VITA_TEST.md` for the shared
+implementation, platform upload paths, and a scrolling/redraw hardware test.
 
 ### Language/runtime handling
 

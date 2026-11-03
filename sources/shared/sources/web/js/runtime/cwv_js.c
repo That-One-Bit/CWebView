@@ -504,11 +504,127 @@ static unsigned js_canvas_context_color(duk_context *ctx, const char *property) 
 
 #define CWV_CANVAS_PATH_MAX 1024
 
-static int js_canvas_path_append(CwvNode *n, double x, double y, int move) {
+/* Canvas transforms use the standard six-value affine matrix [a,b,c,d,e,f].
+ * Matrix values live on the context object, not the canvas node, so each
+ * context keeps independent state and save()/restore() can snapshot it. */
+static void js_canvas_get_transform(duk_context *ctx, double m[6]) {
+    int i;
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("canvas_transform"));
+    if (duk_is_array(ctx, -1) && duk_get_length(ctx, -1) == 6) {
+        for (i = 0; i < 6; i++) {
+            duk_get_prop_index(ctx, -1, (duk_uarridx_t)i);
+            m[i] = duk_get_number_default(ctx, -1, i == 0 || i == 3 ? 1.0 : 0.0);
+            duk_pop(ctx);
+        }
+    } else {
+        m[0] = 1.0; m[1] = 0.0; m[2] = 0.0;
+        m[3] = 1.0; m[4] = 0.0; m[5] = 0.0;
+    }
+    duk_pop_2(ctx);
+}
+
+static void js_canvas_set_transform(duk_context *ctx, const double m[6]) {
+    int i;
+    duk_push_this(ctx);
+    duk_push_array(ctx);
+    for (i = 0; i < 6; i++) {
+        duk_push_number(ctx, m[i]);
+        duk_put_prop_index(ctx, -2, (duk_uarridx_t)i);
+    }
+    duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_transform"));
+    duk_pop(ctx);
+}
+
+static int js_canvas_transform_point(duk_context *ctx, double *x, double *y) {
+    double m[6], px = *x, py = *y;
+    js_canvas_get_transform(ctx, m);
+    *x = m[0] * px + m[2] * py + m[4];
+    *y = m[1] * px + m[3] * py + m[5];
+    return isfinite(*x) && isfinite(*y) && fabs(*x) <= 1.0e9 && fabs(*y) <= 1.0e9;
+}
+
+static duk_ret_t js_canvas_translate(duk_context *ctx) {
+    double m[6], x = duk_to_number(ctx, 0), y = duk_to_number(ctx, 1);
+    if (!isfinite(x) || !isfinite(y)) return 0;
+    js_canvas_get_transform(ctx, m);
+    m[4] += m[0] * x + m[2] * y;
+    m[5] += m[1] * x + m[3] * y;
+    if (isfinite(m[4]) && isfinite(m[5])) js_canvas_set_transform(ctx, m);
+    return 0;
+}
+
+static duk_ret_t js_canvas_scale(duk_context *ctx) {
+    double m[6], x = duk_to_number(ctx, 0), y = duk_to_number(ctx, 1);
+    if (!isfinite(x) || !isfinite(y)) return 0;
+    js_canvas_get_transform(ctx, m);
+    m[0] *= x; m[1] *= x; m[2] *= y; m[3] *= y;
+    if (isfinite(m[0]) && isfinite(m[1]) && isfinite(m[2]) && isfinite(m[3]))
+        js_canvas_set_transform(ctx, m);
+    return 0;
+}
+
+static duk_ret_t js_canvas_rotate(duk_context *ctx) {
+    double m[6], a = duk_to_number(ctx, 0), c, sn, a0, b0, c0, d0;
+    if (!isfinite(a)) return 0;
+    c = cos(a); sn = sin(a);
+    js_canvas_get_transform(ctx, m);
+    a0=m[0]; b0=m[1]; c0=m[2]; d0=m[3];
+    m[0]=a0*c+c0*sn; m[1]=b0*c+d0*sn;
+    m[2]=c0*c-a0*sn; m[3]=d0*c-b0*sn;
+    if (isfinite(m[0]) && isfinite(m[1]) && isfinite(m[2]) && isfinite(m[3]))
+        js_canvas_set_transform(ctx, m);
+    return 0;
+}
+
+static duk_ret_t js_canvas_transform(duk_context *ctx) {
+    double m[6], v[6], a,b,c,d,e,f;
+    int i;
+    for (i=0;i<6;i++) { v[i]=duk_to_number(ctx,i); if(!isfinite(v[i])) return 0; }
+    js_canvas_get_transform(ctx,m);
+    a=m[0]*v[0]+m[2]*v[1]; b=m[1]*v[0]+m[3]*v[1];
+    c=m[0]*v[2]+m[2]*v[3]; d=m[1]*v[2]+m[3]*v[3];
+    e=m[0]*v[4]+m[2]*v[5]+m[4]; f=m[1]*v[4]+m[3]*v[5]+m[5];
+    m[0]=a;m[1]=b;m[2]=c;m[3]=d;m[4]=e;m[5]=f;
+    for(i=0;i<6;i++) if(!isfinite(m[i])) return 0;
+    js_canvas_set_transform(ctx,m);
+    return 0;
+}
+
+static duk_ret_t js_canvas_set_transform_method(duk_context *ctx) {
+    double m[6]; int i;
+    if (duk_is_object(ctx, 0)) {
+        const char *keys[6] = {"a","b","c","d","e","f"};
+        for(i=0;i<6;i++) { duk_get_prop_string(ctx,0,keys[i]); m[i]=duk_get_number_default(ctx,-1,i==0||i==3?1.0:0.0); duk_pop(ctx); }
+    } else {
+        for(i=0;i<6;i++) { m[i]=duk_to_number(ctx,i); if(!isfinite(m[i])) return 0; }
+    }
+    for(i=0;i<6;i++) if(!isfinite(m[i]) || fabs(m[i])>1.0e9) return 0;
+    js_canvas_set_transform(ctx,m);
+    return 0;
+}
+
+static duk_ret_t js_canvas_reset_transform(duk_context *ctx) {
+    const double m[6] = {1.0,0.0,0.0,1.0,0.0,0.0};
+    js_canvas_set_transform(ctx,m);
+    return 0;
+}
+
+static duk_ret_t js_canvas_get_transform_method(duk_context *ctx) {
+    const char *keys[6] = {"a","b","c","d","e","f"};
+    double m[6]; int i;
+    js_canvas_get_transform(ctx,m);
+    duk_push_object(ctx);
+    for(i=0;i<6;i++) { duk_push_number(ctx,m[i]); duk_put_prop_string(ctx,-2,keys[i]); }
+    return 1;
+}
+
+static int js_canvas_path_append(duk_context *ctx, CwvNode *n, double x, double y, int move, int already_transformed) {
     CwvCanvasPathPoint *next;
     int cap;
     if (!n || !isfinite(x) || !isfinite(y) || fabs(x) > 1.0e9 || fabs(y) > 1.0e9)
         return 0;
+    if (!already_transformed && !js_canvas_transform_point(ctx, &x, &y)) return 0;
     if (n->canvas_path_count >= CWV_CANVAS_PATH_MAX) return 0;
     if (n->canvas_path_count >= n->canvas_path_capacity) {
         cap = n->canvas_path_capacity ? n->canvas_path_capacity * 2 : 32;
@@ -548,7 +664,7 @@ static duk_ret_t js_canvas_begin_path(duk_context *ctx) {
 static duk_ret_t js_canvas_move_to(duk_context *ctx) {
     CwvNode *n = js_canvas_node(ctx, NULL);
     double x = duk_to_number(ctx, 0), y = duk_to_number(ctx, 1);
-    if (n) (void)js_canvas_path_append(n, x, y, 1);
+    if (n) (void)js_canvas_path_append(ctx, n, x, y, 1, 0);
     return 0;
 }
 
@@ -556,15 +672,15 @@ static duk_ret_t js_canvas_line_to(duk_context *ctx) {
     CwvNode *n = js_canvas_node(ctx, NULL);
     double x = duk_to_number(ctx, 0), y = duk_to_number(ctx, 1);
     if (!n) return 0;
-    if (!n->canvas_path_has_current) (void)js_canvas_path_append(n, x, y, 1);
-    else (void)js_canvas_path_append(n, x, y, 0);
+    if (!n->canvas_path_has_current) (void)js_canvas_path_append(ctx, n, x, y, 1, 0);
+    else (void)js_canvas_path_append(ctx, n, x, y, 0, 0);
     return 0;
 }
 
 static duk_ret_t js_canvas_close_path(duk_context *ctx) {
     CwvNode *n = js_canvas_node(ctx, NULL);
     if (n && n->canvas_path_has_current)
-        (void)js_canvas_path_append(n, n->canvas_path_start_x, n->canvas_path_start_y, 0);
+        (void)js_canvas_path_append(ctx, n, n->canvas_path_start_x, n->canvas_path_start_y, 0, 1);
     return 0;
 }
 
@@ -581,17 +697,16 @@ static duk_ret_t js_canvas_rect(duk_context *ctx) {
     x2 = x + w; y2 = y + h;
     if (!isfinite(x2) || !isfinite(y2) || fabs(x2) > 1.0e9 || fabs(y2) > 1.0e9)
         return 0;
-    (void)js_canvas_path_append(n, x, y, 1);
-    (void)js_canvas_path_append(n, x2, y, 0);
-    (void)js_canvas_path_append(n, x2, y2, 0);
-    (void)js_canvas_path_append(n, x, y2, 0);
-    (void)js_canvas_path_append(n, x, y, 0);
+    (void)js_canvas_path_append(ctx, n, x, y, 1, 0);
+    (void)js_canvas_path_append(ctx, n, x2, y, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x2, y2, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x, y2, 0, 0);
+    (void)js_canvas_path_append(ctx, n, x, y, 0, 0);
     return 0;
 }
 
-/* Save/restore covers the drawing-state properties implemented by CWV. It is
- * intentionally not advertised as full browser state restoration: transforms,
- * clipping regions, and compositing modes do not exist in this subset yet. */
+/* Save/restore covers the drawing-state properties implemented by CWV.
+ * Clipping regions and compositing modes are not implemented yet. */
 static duk_ret_t js_canvas_save(duk_context *ctx) {
     duk_uarridx_t index;
     duk_push_this(ctx);
@@ -608,6 +723,12 @@ static duk_ret_t js_canvas_save(duk_context *ctx) {
     duk_get_prop_string(ctx, -3, "strokeStyle"); duk_put_prop_string(ctx, -2, "strokeStyle");
     duk_get_prop_string(ctx, -3, "lineWidth"); duk_put_prop_string(ctx, -2, "lineWidth");
     duk_get_prop_string(ctx, -3, "globalAlpha"); duk_put_prop_string(ctx, -2, "globalAlpha");
+    duk_get_prop_string(ctx, -3, "lineDashOffset"); duk_put_prop_string(ctx, -2, "lineDashOffset");
+    duk_get_prop_string(ctx, -3, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+    if (duk_is_array(ctx, -1)) duk_put_prop_string(ctx, -2, "_lineDash"); else duk_pop(ctx);
+    duk_get_prop_string(ctx, -3, DUK_HIDDEN_SYMBOL("canvas_transform"));
+    if (duk_is_array(ctx, -1)) duk_put_prop_string(ctx, -2, "_transform");
+    else duk_pop(ctx);
     duk_put_prop_index(ctx, -2, index);
     duk_pop_2(ctx);
     return 0;
@@ -622,12 +743,18 @@ static duk_ret_t js_canvas_restore(duk_context *ctx) {
     index = (duk_uarridx_t)(duk_get_length(ctx, -1) - 1);
     duk_get_prop_index(ctx, -1, index);
     if (duk_is_object(ctx, -1)) {
-        const char *properties[] = { "fillStyle", "strokeStyle", "lineWidth", "globalAlpha" };
+        const char *properties[] = { "fillStyle", "strokeStyle", "lineWidth", "globalAlpha", "lineDashOffset" };
         size_t i;
         for (i = 0; i < sizeof(properties) / sizeof(properties[0]); i++) {
             duk_get_prop_string(ctx, -1, properties[i]);
             duk_put_prop_string(ctx, -4, properties[i]);
         }
+        duk_get_prop_string(ctx, -1, "_transform");
+        if (duk_is_array(ctx, -1)) duk_put_prop_string(ctx, -4, DUK_HIDDEN_SYMBOL("canvas_transform"));
+        else duk_pop(ctx);
+        duk_get_prop_string(ctx, -1, "_lineDash");
+        if (duk_is_array(ctx, -1)) duk_put_prop_string(ctx, -4, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+        else duk_pop(ctx);
     }
     duk_pop(ctx);
     duk_del_prop_index(ctx, -1, index);
@@ -637,35 +764,39 @@ static duk_ret_t js_canvas_restore(duk_context *ctx) {
 
 static duk_ret_t js_canvas_quadratic_curve_to(duk_context *ctx) {
     CwvNode *n = js_canvas_node(ctx, NULL);
-    double cx = duk_to_number(ctx, 0), cy = duk_to_number(ctx, 1);
-    double x = duk_to_number(ctx, 2), y = duk_to_number(ctx, 3);
-    double sx, sy, t; int i;
-    if (!n || !isfinite(cx) || !isfinite(cy) || !isfinite(x) || !isfinite(y)) return 0;
-    if (!n->canvas_path_has_current) { (void)js_canvas_path_append(n, cx, cy, 1); }
-    sx = n->canvas_path_x; sy = n->canvas_path_y;
-    for (i = 1; i <= 16; i++) {
-        double px, py; t = (double)i / 16.0;
-        px = (1-t)*(1-t)*sx + 2*(1-t)*t*cx + t*t*x;
-        py = (1-t)*(1-t)*sy + 2*(1-t)*t*cy + t*t*y;
-        if (!js_canvas_path_append(n, px, py, 0)) break;
+    double cx=duk_to_number(ctx,0), cy=duk_to_number(ctx,1);
+    double x=duk_to_number(ctx,2), y=duk_to_number(ctx,3);
+    double sx,sy,t;
+    int i;
+    if (!n || !isfinite(cx)||!isfinite(cy)||!isfinite(x)||!isfinite(y)) return 0;
+    if (!js_canvas_transform_point(ctx,&cx,&cy) || !js_canvas_transform_point(ctx,&x,&y)) return 0;
+    if (!n->canvas_path_has_current) (void)js_canvas_path_append(ctx,n,cx,cy,1,1);
+    sx=n->canvas_path_x; sy=n->canvas_path_y;
+    for(i=1;i<=16;i++) {
+        double px,py; t=(double)i/16.0;
+        px=(1-t)*(1-t)*sx+2*(1-t)*t*cx+t*t*x;
+        py=(1-t)*(1-t)*sy+2*(1-t)*t*cy+t*t*y;
+        if(!js_canvas_path_append(ctx,n,px,py,0,1)) break;
     }
     return 0;
 }
 
 static duk_ret_t js_canvas_bezier_curve_to(duk_context *ctx) {
-    CwvNode *n = js_canvas_node(ctx, NULL);
-    double c1x=duk_to_number(ctx,0), c1y=duk_to_number(ctx,1);
-    double c2x=duk_to_number(ctx,2), c2y=duk_to_number(ctx,3);
-    double x=duk_to_number(ctx,4), y=duk_to_number(ctx,5), sx, sy, t;
+    CwvNode *n=js_canvas_node(ctx,NULL);
+    double c1x=duk_to_number(ctx,0),c1y=duk_to_number(ctx,1);
+    double c2x=duk_to_number(ctx,2),c2y=duk_to_number(ctx,3);
+    double x=duk_to_number(ctx,4),y=duk_to_number(ctx,5),sx,sy,t;
     int i;
-    if (!n || !isfinite(c1x)||!isfinite(c1y)||!isfinite(c2x)||!isfinite(c2y)||!isfinite(x)||!isfinite(y)) return 0;
-    if (!n->canvas_path_has_current) (void)js_canvas_path_append(n, c1x, c1y, 1);
+    if(!n||!isfinite(c1x)||!isfinite(c1y)||!isfinite(c2x)||!isfinite(c2y)||!isfinite(x)||!isfinite(y)) return 0;
+    if(!js_canvas_transform_point(ctx,&c1x,&c1y)||!js_canvas_transform_point(ctx,&c2x,&c2y)||
+       !js_canvas_transform_point(ctx,&x,&y)) return 0;
+    if(!n->canvas_path_has_current) (void)js_canvas_path_append(ctx,n,c1x,c1y,1,1);
     sx=n->canvas_path_x; sy=n->canvas_path_y;
-    for (i=1;i<=24;i++) {
+    for(i=1;i<=24;i++) {
         double u,px,py; t=(double)i/24.0; u=1-t;
         px=u*u*u*sx+3*u*u*t*c1x+3*u*t*t*c2x+t*t*t*x;
         py=u*u*u*sy+3*u*u*t*c1y+3*u*t*t*c2y+t*t*t*y;
-        if (!js_canvas_path_append(n,px,py,0)) break;
+        if(!js_canvas_path_append(ctx,n,px,py,0,1)) break;
     }
     return 0;
 }
@@ -704,9 +835,9 @@ static duk_ret_t js_canvas_arc(duk_context *ctx) {
     for (i=0;i<=steps;i++) {
         double a=start+delta*(double)i/steps, x=cx+cos(a)*radius, y=cy+sin(a)*radius;
         if (i==0) {
-            if (!n->canvas_path_has_current) (void)js_canvas_path_append(n,x,y,1);
-            else (void)js_canvas_path_append(n,x,y,0);
-        } else if (!js_canvas_path_append(n,x,y,0)) break;
+            if (!n->canvas_path_has_current) (void)js_canvas_path_append(ctx, n,x,y,1, 0);
+            else (void)js_canvas_path_append(ctx, n,x,y,0, 0);
+        } else if (!js_canvas_path_append(ctx, n,x,y,0, 0)) break;
     }
     return 0;
 }
@@ -745,10 +876,10 @@ static duk_ret_t js_canvas_ellipse(duk_context *ctx) {
 
         if (i == 0) {
             if (!n->canvas_path_has_current)
-                (void)js_canvas_path_append(n, x, y, 1);
+                (void)js_canvas_path_append(ctx, n, x, y, 1, 0);
             else
-                (void)js_canvas_path_append(n, x, y, 0);
-        } else if (!js_canvas_path_append(n, x, y, 0)) {
+                (void)js_canvas_path_append(ctx, n, x, y, 0, 0);
+        } else if (!js_canvas_path_append(ctx, n, x, y, 0, 0)) {
             break;
         }
     }
@@ -800,17 +931,107 @@ static void js_canvas_stroke_line(CwvNode *n, double ax, double ay, double bx, d
     }
 }
 
+static duk_ret_t js_canvas_set_line_dash(duk_context *ctx) {
+    duk_uarridx_t i, count;
+    double total = 0.0;
+    if (!duk_is_array(ctx, 0)) return 0;
+    count = (duk_uarridx_t)duk_get_length(ctx, 0);
+    if (count > 32) return 0;
+    for (i=0;i<count;i++) {
+        double v;
+        duk_get_prop_index(ctx,0,i); v=duk_to_number(ctx,-1); duk_pop(ctx);
+        if (!isfinite(v) || v < 0.0) return 0;
+        total += v;
+    }
+    if (!isfinite(total) || total > 1.0e6) return 0;
+    duk_push_this(ctx);
+    duk_push_array(ctx);
+    for (i=0;i<count;i++) {
+        duk_get_prop_index(ctx,0,i);
+        duk_put_prop_index(ctx,-2,i);
+    }
+    duk_put_prop_string(ctx,-2,DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+    duk_pop(ctx);
+    return 0;
+}
+
+static duk_ret_t js_canvas_get_line_dash(duk_context *ctx) {
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx,-1,DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+    if (!duk_is_array(ctx,-1)) { duk_pop(ctx); duk_push_array(ctx); }
+    duk_remove(ctx,-2);
+    return 1;
+}
+
+static void js_canvas_stroke_dashed_line(CwvNode *n, double ax, double ay,
+                                         double bx, double by, unsigned color,
+                                         double alpha, double width,
+                                         const double *dash, int dash_count,
+                                         double offset) {
+    double dx=bx-ax, dy=by-ay, length=sqrt(dx*dx+dy*dy);
+    double total=0.0, position, remaining;
+    int i, index=0, draw=1, guard=0;
+    if (length <= 1.0e-9) {
+        if (!dash_count) js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width);
+        return;
+    }
+    if (!dash_count) { js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width); return; }
+    for(i=0;i<dash_count;i++) total += dash[i];
+    if (total <= 1.0e-9) { js_canvas_stroke_line(n,ax,ay,bx,by,color,alpha,width); return; }
+    if (offset < 0.0) { offset = fmod(-offset,total); if (offset > 0.0) offset = total-offset; }
+    else offset = fmod(offset,total);
+    position=0.0;
+    while (offset > 1.0e-9 && guard++ < dash_count*2) {
+        remaining=dash[index];
+        if (remaining <= 1.0e-9) { index=(index+1)%dash_count; draw=!draw; continue; }
+        if (offset < remaining) { remaining-=offset; offset=0.0; break; }
+        offset-=remaining; index=(index+1)%dash_count; draw=!draw;
+    }
+    remaining = dash[index] - offset;
+    if (remaining <= 1.0e-9) { index=(index+1)%dash_count; draw=!draw; remaining=dash[index]; }
+    guard=0;
+    while (position < length && guard++ < 4096) {
+        double step=remaining;
+        double t0,t1;
+        if (step <= 1.0e-9) { index=(index+1)%dash_count; draw=!draw; remaining=dash[index]; continue; }
+        if (position+step > length) step=length-position;
+        t0=position/length; t1=(position+step)/length;
+        if (draw) js_canvas_stroke_line(n,ax+dx*t0,ay+dy*t0,ax+dx*t1,ay+dy*t1,color,alpha,width);
+        position+=step; remaining-=step;
+        if (remaining <= 1.0e-9) { index=(index+1)%dash_count; draw=!draw; remaining=dash[index]; }
+    }
+}
+
 static duk_ret_t js_canvas_stroke(duk_context *ctx) {
-    CwvNode *n=js_canvas_node(ctx,NULL); int i, end; double width=1.0;
+    CwvNode *n=js_canvas_node(ctx,NULL); int i, end, dash_count=0;
+    double width=1.0, dash[64], dash_offset=0.0;
     unsigned color; double alpha;
     if (!n || n->canvas_path_count<2) return 0;
-    duk_push_this(ctx); duk_get_prop_string(ctx,-1,"lineWidth"); if(duk_is_number(ctx,-1))width=duk_get_number(ctx,-1); duk_pop_2(ctx);
+    duk_push_this(ctx); duk_get_prop_string(ctx,-1,"lineWidth"); if(duk_is_number(ctx,-1))width=duk_get_number(ctx,-1); duk_pop(ctx);
+    duk_get_prop_string(ctx,-1,"lineDashOffset"); if(duk_is_number(ctx,-1))dash_offset=duk_get_number(ctx,-1); duk_pop(ctx);
+    duk_get_prop_string(ctx,-1,DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+    if (duk_is_array(ctx,-1)) {
+        duk_uarridx_t di, dc=(duk_uarridx_t)duk_get_length(ctx,-1);
+        if (dc <= 32) for(di=0;di<dc;di++) { duk_get_prop_index(ctx,-1,di); dash[dash_count++]=duk_get_number_default(ctx,-1,0.0); duk_pop(ctx); }
+    }
+    duk_pop_2(ctx);
+    if (dash_count & 1) { int di; for(di=0;di<dash_count;di++) dash[di+dash_count]=dash[di]; dash_count*=2; }
+    if (!isfinite(dash_offset)) dash_offset=0.0;
     if (!isfinite(width) || width <= 0.0) return 0;
     if (width > 64.0) width = 64.0;
     color=js_canvas_context_color(ctx,"strokeStyle"); alpha=js_canvas_context_alpha(ctx);
     for(i=0;i<n->canvas_path_count;) {
+        double path_distance=0.0;
         end=js_canvas_path_subpath_end(n,i);
-        for(int j=i+1;j<end;j++) js_canvas_stroke_line(n,n->canvas_path[j-1].x,n->canvas_path[j-1].y,n->canvas_path[j].x,n->canvas_path[j].y,color,alpha,width);
+        for(int j=i+1;j<end;j++) {
+            double dx=n->canvas_path[j].x-n->canvas_path[j-1].x;
+            double dy=n->canvas_path[j].y-n->canvas_path[j-1].y;
+            js_canvas_stroke_dashed_line(n,n->canvas_path[j-1].x,n->canvas_path[j-1].y,
+                                         n->canvas_path[j].x,n->canvas_path[j].y,
+                                         color,alpha,width,dash,dash_count,
+                                         dash_offset+path_distance);
+            path_distance += sqrt(dx*dx+dy*dy);
+        }
         i=end;
     }
     n->canvas_dirty=1; return 0;
@@ -875,19 +1096,45 @@ static duk_ret_t js_canvas_fill(duk_context *ctx) {
 static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_canvas_context_index(ctx);
-    int x0, y0, x1, y1;
-    double dx, dy, dw, dh;
+    double x, y, w, h, x2, y2;
     CwvNode *n;
+    int old_count, old_has;
+    double old_x, old_y, old_start_x, old_start_y;
     if (!r || idx < 0 || idx >= r->node_count) return 0;
     n = &r->nodes[idx];
     if (!cwv_canvas_enabled() || !js_canvas_ensure(n)) return 0;
-    dx = duk_to_number(ctx, 0); dy = duk_to_number(ctx, 1);
-    dw = duk_to_number(ctx, 2); dh = duk_to_number(ctx, 3);
-    if (!js_canvas_rect_bounds(n, dx, dy, dw, dh, &x0, &y0, &x1, &y1)) return 0;
-    js_canvas_paint_bounds(n, x0, y0, x1, y1,
-                           js_canvas_context_color(ctx, "fillStyle"),
-                           js_canvas_context_alpha(ctx));
-    n->canvas_dirty = 1;
+    x=duk_to_number(ctx,0); y=duk_to_number(ctx,1);
+    w=duk_to_number(ctx,2); h=duk_to_number(ctx,3);
+    x2=x+w; y2=y+h;
+    if (!isfinite(x)||!isfinite(y)||!isfinite(w)||!isfinite(h)||
+        !isfinite(x2)||!isfinite(y2)) return 0;
+    {
+        double m[6]; int bx0,by0,bx1,by1;
+        js_canvas_get_transform(ctx,m);
+        if (m[0]==1.0 && m[1]==0.0 && m[2]==0.0 && m[3]==1.0 && m[4]==0.0 && m[5]==0.0) {
+            if (js_canvas_rect_bounds(n,x,y,w,h,&bx0,&by0,&bx1,&by1)) {
+                js_canvas_paint_bounds(n,bx0,by0,bx1,by1,
+                    js_canvas_context_color(ctx,"fillStyle"),js_canvas_context_alpha(ctx));
+                n->canvas_dirty=1;
+            }
+            return 0;
+        }
+    }
+    if(fabs(x)>1.0e9||fabs(y)>1.0e9||fabs(x2)>1.0e9||fabs(y2)>1.0e9) return 0;
+    old_count=n->canvas_path_count; old_has=n->canvas_path_has_current;
+    old_x=n->canvas_path_x; old_y=n->canvas_path_y;
+    old_start_x=n->canvas_path_start_x; old_start_y=n->canvas_path_start_y;
+    /* fillRect does not modify the current path. Use a temporary closed
+       subpath so the same affine transform and scan converter are reused. */
+    n->canvas_path_count=0; n->canvas_path_has_current=0;
+    (void)js_canvas_path_append(ctx,n,x,y,1,0);
+    (void)js_canvas_path_append(ctx,n,x2,y,0,0);
+    (void)js_canvas_path_append(ctx,n,x2,y2,0,0);
+    (void)js_canvas_path_append(ctx,n,x,y2,0,0);
+    (void)js_canvas_fill(ctx);
+    n->canvas_path_count=old_count; n->canvas_path_has_current=old_has;
+    n->canvas_path_x=old_x; n->canvas_path_y=old_y;
+    n->canvas_path_start_x=old_start_x; n->canvas_path_start_y=old_start_y;
     return 0;
 }
 
@@ -980,12 +1227,21 @@ static const JsFn JS_CANVAS_METHODS[] = {
     { "rect", js_canvas_rect },
     { "save", js_canvas_save },
     { "restore", js_canvas_restore },
+    { "translate", js_canvas_translate },
+    { "rotate", js_canvas_rotate },
+    { "scale", js_canvas_scale },
+    { "transform", js_canvas_transform },
+    { "setTransform", js_canvas_set_transform_method },
+    { "resetTransform", js_canvas_reset_transform },
+    { "getTransform", js_canvas_get_transform_method },
     { "quadraticCurveTo", js_canvas_quadratic_curve_to },
     { "bezierCurveTo", js_canvas_bezier_curve_to },
     { "arc", js_canvas_arc },
     { "ellipse", js_canvas_ellipse },
     { "fill", js_canvas_fill },
     { "stroke", js_canvas_stroke },
+    { "setLineDash", js_canvas_set_line_dash },
+    { "getLineDash", js_canvas_get_line_dash },
     { "fillRect", js_canvas_fill_rect },
     { "strokeRect", js_canvas_stroke_rect },
     { "clearRect", js_canvas_clear_rect }
@@ -1045,6 +1301,14 @@ static void js_canvas_resize(duk_context *ctx, CwvNode *n, int node_index,
             duk_put_prop_string(ctx, -2, "strokeStyle");
             duk_push_number(ctx, 1.0);
             duk_put_prop_string(ctx, -2, "lineWidth");
+            duk_push_number(ctx, 0.0);
+            duk_put_prop_string(ctx, -2, "lineDashOffset");
+            duk_push_array(ctx);
+            duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+            { const double identity[6] = {1.0,0.0,0.0,1.0,0.0,0.0}; int ti;
+              duk_push_array(ctx);
+              for (ti=0;ti<6;ti++) { duk_push_number(ctx,identity[ti]); duk_put_prop_index(ctx,-2,(duk_uarridx_t)ti); }
+              duk_put_prop_string(ctx,-2,DUK_HIDDEN_SYMBOL("canvas_transform")); }
             duk_push_array(ctx);
             duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_state_stack"));
         }
@@ -1100,6 +1364,12 @@ static duk_ret_t js_el_get_context(duk_context *ctx) {
     duk_push_number(ctx, 1.0); duk_put_prop_string(ctx, -2, "globalAlpha");
     duk_push_string(ctx, "#000000"); duk_put_prop_string(ctx, -2, "strokeStyle");
     duk_push_number(ctx, 1.0); duk_put_prop_string(ctx, -2, "lineWidth");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "lineDashOffset");
+    duk_push_array(ctx); duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+    { const double identity[6] = {1.0,0.0,0.0,1.0,0.0,0.0};
+      duk_push_array(ctx);
+      for (int ti=0; ti<6; ti++) { duk_push_number(ctx, identity[ti]); duk_put_prop_index(ctx, -2, (duk_uarridx_t)ti); }
+      duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_transform")); }
     js_register(ctx, JS_CANVAS_METHODS,
                 sizeof(JS_CANVAS_METHODS) / sizeof(JS_CANVAS_METHODS[0]));
     duk_push_global_stash(ctx);

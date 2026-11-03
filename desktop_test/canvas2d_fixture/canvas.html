@@ -73,6 +73,41 @@ ctx.fillStyle = "#0000ff";
 ctx.globalAlpha = 0.25;
 ctx.restore();
 ctx.fillRect(26, 10, 4, 4);
+/* Affine transforms are applied when path points are recorded. */
+ctx.fillStyle = "#abcdef";
+ctx.save();
+ctx.translate(2, 0);
+ctx.scale(2, 1);
+ctx.beginPath();
+ctx.rect(1, 18, 1, 2);
+ctx.fill();
+var matrix = ctx.getTransform();
+if (matrix.a !== 2 || matrix.d !== 1 || matrix.e !== 2 || matrix.f !== 0)
+    throw new Error("Canvas transform matrix was incorrect");
+ctx.fillRect(1, 21, 1, 2);
+ctx.restore();
+var identity = ctx.getTransform();
+if (identity.a !== 1 || identity.b !== 0 || identity.c !== 0 ||
+    identity.d !== 1 || identity.e !== 0 || identity.f !== 0)
+    throw new Error("Canvas restore did not restore transform");
+ctx.setTransform(1, 0, 0, 1, 0, 0);
+ctx.rotate(0);
+ctx.transform(1, 0, 0, 1, 0, 0);
+ctx.resetTransform();
+ctx.strokeStyle = "#00ff88";
+ctx.lineWidth = 1;
+var dashPattern = [2, 2];
+ctx.setLineDash(dashPattern);
+dashPattern[0] = 100;
+if (ctx.getLineDash().length !== 2 || ctx.getLineDash()[0] !== 2 || ctx.getLineDash()[1] !== 2)
+    throw new Error("Canvas line dash state was not retained");
+ctx.lineDashOffset = 0;
+ctx.beginPath();
+ctx.moveTo(10, 20);
+ctx.lineTo(20, 20);
+ctx.stroke();
+ctx.setLineDash([]);
+
 var resetCanvas = document.getElementById("resize-check");
 var resetContext = resetCanvas.getContext("2d");
 resetContext.fillStyle = "#00ff00";
