@@ -1100,15 +1100,12 @@ void style_apply_inline(CwvRenderer *r, CwvNode *root, const char *style)
  * When an element is parsed, apply_rules() walks every collected rule and
  * applies the ones whose selector matches the element.
  *
- * Supported selector forms (per comma-separated part):
- *   tag            div
- *   .class         .card
- *   #id            #hero
- *   tag.class      span.bad
- *   tag#id         div#hero
- *   tag#id.class   combinations of the above
- *   :active        matches only when the VCM control is active; rules
- *                  WITHOUT :active are skipped while styling the active state
+ * Supported selector forms include compound type/ID/class selectors,
+ * descendant/child/adjacent/general-sibling combinators, comma lists,
+ * structural child/of-type pseudo-classes, compound :not/:is/:where, a
+ * bounded ID/class/disabled attribute subset, and VCM :active. Selectors
+ * requiring following siblings are evaluated after the complete HTML tree
+ * has been parsed. See docs/CSS_AUDIT.md for the exact subset and limits.
  * ==========================================================================*/
 
 static void add_css_rule(CwvRenderer *r, const char *sel, const char *decl) {
@@ -1170,7 +1167,7 @@ void parse_css(CwvRenderer *r, const char *css) {
         const char *b = strchr(a + 1, '}');
         if (!b) break;
 
-        char sel[128], decl[2048];
+        char sel[256], decl[2048];
         size_t sl = (size_t)(a - p);
         if (sl >= sizeof(sel)) sl = sizeof(sel) - 1;
         memcpy(sel, p, sl);
@@ -1190,123 +1187,393 @@ void parse_css(CwvRenderer *r, const char *css) {
     free(clean);
 }
 
-/* Does one comma-free selector match this element? (see SECTION 5 header)
- *
- * `active` selects WHICH rules are considered: when styling a VCM control's
- * pressed state (active=1) only :active rules apply; when styling the normal
- * state (active=0) only rules without :active apply. */
-static int selector_matches_one(const char *sel, const char *tag,
-                                const char *id, const char *cls, int active) {
-    /* Most rules are tag-qualified and most nodes do not match that tag.
-     * Reject those cheaply before copying/tokenizing the selector. This is
-     * especially useful on Vita/Wii, where each node is checked against every
-     * collected rule and heap allocation is deliberately avoided. */
-    const char *fast = sel;
-    size_t fast_len = 0;
-    while (*fast && isspace((unsigned char)*fast)) fast++;
-    if (*fast && *fast != '.' && *fast != '#') {
-        while (fast[fast_len] && fast[fast_len] != '.' &&
-               fast[fast_len] != '#' && fast[fast_len] != ':' &&
-               !isspace((unsigned char)fast[fast_len])) fast_len++;
-        if (fast_len) {
-            const char *actual = tag ? tag : "";
-            size_t actual_len = strlen(actual), j;
-            if (actual_len != fast_len) return 0;
-            for (j = 0; j < fast_len; ++j)
-                if (tolower((unsigned char)fast[j]) !=
-                    tolower((unsigned char)actual[j])) return 0;
-        }
-    }
+/* Selector engine.  The layout tree is stored in paint order with a depth
+ * value on each box.  That is enough to recover parent and previous-sibling
+ * relationships without allocating a second DOM tree.  The candidate may be
+ * a stack-local node during HTML parsing; in that case its index is node_count
+ * and all of its preceding siblings/ancestors are already in the node array. */
+#define CSS_SEL_MAX_PARTS 16
+#define CSS_SEL_MAX_TEXT  256
 
-    char s[256];
-    snprintf(s, sizeof(s), "%s", sel);
-    trim(s);
+typedef struct {
+    char text[CSS_SEL_MAX_TEXT];
+    char relation; /* relation from this part to the part on its left */
+} CssSelectorPart;
 
-    /* Peel off and validate the :active pseudo-class, if present. */
-    int requires_active = 0;
-    char *pseudo = strstr(s, ":active");
-    if (pseudo) {
-        char after[64] = {0};
-        snprintf(after, sizeof(after), "%s", pseudo + 7);
-        /* ":active" must be the last part (nothing but .class/#id may follow
-           and only then via another token - any other trailing text means the
-           selector is more complex than this renderer supports). */
-        if (after[0] && after[0] != '.' && after[0] != '#' &&
-            !isspace((unsigned char)after[0]))
-            return 0;
-        *pseudo = 0;
-        trim(s);
-        requires_active = 1;
-    }
-    if (requires_active && !active) return 0;
-    if (!requires_active && active) return 0;
-
-    /* Parse the rest: an optional leading tag name, then .class / #id parts.
-     * The LAST .class wins (wanted_cls is overwritten) and the LAST #id wins. */
-    char wanted_tag[32] = {0}, wanted_id[64] = {0}, wanted_cls[64] = {0};
-    const char *p = s;
-    if (*p != '.' && *p != '#') {
-        size_t n = 0;
-        while (p[n] && p[n] != '.' && p[n] != '#' &&
-               !isspace((unsigned char)p[n]) && n < 31) n++;
-        memcpy(wanted_tag, p, n);
-        wanted_tag[n] = 0;
-        p += n;
-    }
+static int css_class_has(const char *classes, const char *wanted) {
+    const char *p = classes ? classes : "";
+    size_t n = strlen(wanted);
     while (*p) {
-        char kind = *p++;
-        char buf[64];
-        size_t n = 0;
-        while (*p && !isspace((unsigned char)*p) && *p != '.' && *p != '#' && n < 63)
-            buf[n++] = *p++;
-        buf[n] = 0;
-        if (kind == '.')      snprintf(wanted_cls, sizeof(wanted_cls), "%s", buf);
-        else if (kind == '#') snprintf(wanted_id, sizeof(wanted_id), "%s", buf);
-        else return 0;   /* stray character we do not understand */
+        const char *a;
+        while (*p && isspace((unsigned char)*p)) p++;
+        a = p;
+        while (*p && !isspace((unsigned char)*p)) p++;
+        if ((size_t)(p - a) == n && !strncmp(a, wanted, n)) return 1;
     }
-
-    /* All requested parts must match the element. */
-    if (wanted_tag[0] && !ci_eq(wanted_tag, tag)) return 0;
-    if (wanted_id[0] && strcmp(wanted_id, id ? id : "") != 0) return 0;
-    if (wanted_cls[0]) {
-        if (!cls) return 0;
-        /* The class attribute is a space-separated list; every class must be
-           one exact token of it (no prefix matching). */
-        char classes[128];
-        snprintf(classes, sizeof(classes), "%s", cls);
-        char *tok = strtok(classes, " \t\r\n");
-        int found = 0;
-        while (tok) {
-            if (strcmp(tok, wanted_cls) == 0) { found = 1; break; }
-            tok = strtok(NULL, " \t\r\n");
-        }
-        if (!found) return 0;
-    }
-    return 1;
+    return 0;
 }
 
-/* A selector list ("h1, .card") matches when any one part matches. */
+static int css_nth_matches(int index, const char *expr) {
+    char b[48], *p, *end;
+    long a = 0, c = 0, v;
+    snprintf(b, sizeof(b), "%s", expr ? expr : "");
+    p = b;
+    while (isspace((unsigned char)*p)) p++;
+    if (ci_eq(p, "odd")) return (index & 1) != 0;
+    if (ci_eq(p, "even")) return (index & 1) == 0;
+    if (strchr(p, 'n') || strchr(p, 'N')) {
+        char *n = strchr(p, 'n');
+        if (!n) n = strchr(p, 'N');
+        if (n == p || (n == p + 1 && *p == '+')) a = 1;
+        else if (n == p + 1 && *p == '-') a = -1;
+        else { *n = 0; a = strtol(p, &end, 10); if (end == p) return 0; }
+        p = n + 1;
+        while (isspace((unsigned char)*p)) p++;
+        if (*p) { c = strtol(p, &end, 10); if (end == p) return 0; }
+        if (a == 0) return index == c;
+        v = (long)index - c;
+        return (v == 0 || ((v > 0) == (a > 0) && v % a == 0));
+    }
+    v = strtol(p, &end, 10);
+    while (isspace((unsigned char)*end)) end++;
+    return end != p && !*end && v == index;
+}
+
+static int css_find_parent(const CwvRenderer *r, int index, int depth) {
+    int i;
+    for (i = index - 1; i >= 0; --i) {
+        if (r->nodes[i].is_box && r->nodes[i].depth < depth)
+            return r->nodes[i].depth == depth - 1 ? i : -1;
+    }
+    return -1;
+}
+
+static int css_sibling_index(const CwvRenderer *r, int index,
+                             const CwvNode *candidate, int of_type,
+                             int from_end) {
+    int i, total = 0, pos = 0, depth = candidate->depth;
+    int parent = css_find_parent(r, index, depth);
+    int start = parent >= 0 ? parent + 1 : 0;
+    int parent_depth = parent >= 0 ? r->nodes[parent].depth : -1;
+    const char *tag = candidate->tag;
+    int limit = index < r->node_count ? r->node_count : index + 1;
+    for (i = start; i < limit; ++i) {
+        const CwvNode *n = (i == index) ? candidate : &r->nodes[i];
+        if (parent >= 0 && i != index && n->depth <= parent_depth) break;
+        if ((i != index && !n->is_box) || n->depth != depth) continue;
+        if (of_type && !ci_eq(n->tag, tag)) continue;
+        total++;
+        if (i <= index) pos++;
+    }
+    if (from_end && index < r->node_count) return total - pos + 1;
+    return pos;
+}
+
+static int css_compound_matches(const char *compound, const CwvRenderer *r,
+                                int index, const CwvNode *node, int active) {
+    const char *p = compound;
+    int saw_active = 0;
+    while (*p) {
+        if (*p == '*') { p++; continue; }
+        if (*p == '[') {
+            char expr[128], name[40], value[64];
+            char *op = NULL, *v; size_t z; int ok = 0;
+            const char *a = ++p;
+            while (*p && *p != ']') p++;
+            if (*p != ']') return 0;
+            z = (size_t)(p - a); if (z >= sizeof(expr)) z = sizeof(expr) - 1;
+            memcpy(expr, a, z); expr[z] = 0; p++;
+            trim(expr); name[0] = value[0] = 0;
+            /* Longest operators first. */
+            op = strstr(expr, "~="); if (!op) op = strstr(expr, "|=");
+            if (!op) op = strstr(expr, "^=");
+            if (!op) op = strstr(expr, "$=");
+            if (!op) op = strstr(expr, "*=");
+            if (!op) op = strchr(expr, '=');
+            if (op) {
+                size_t nn = (size_t)(op - expr); if (nn >= sizeof(name)) nn = sizeof(name)-1;
+                memcpy(name, expr, nn); name[nn] = 0;
+                v = op + (op[1] == '=' ? 2 : 1); while (isspace((unsigned char)*v)) v++;
+                snprintf(value, sizeof(value), "%s", v); trim(value);
+                z = strlen(value);
+                if (z >= 2 && ((value[0] == '\"' && value[z-1] == '\"') || (value[0] == '\'' && value[z-1] == '\''))) {
+                    memmove(value, value + 1, z - 2); value[z-2] = 0;
+                }
+            } else snprintf(name, sizeof(name), "%s", expr);
+            trim(name);
+            if (!strcmp(name, "disabled")) ok = node->disabled && !op;
+            else if (!strcmp(name, "id")) {
+                if (!op) ok = node->id[0] != 0;
+                else if (op[0] == '~') ok = css_class_has(node->id, value);
+                else if (op[0] == '|') ok = !strcmp(node->id, value) ||
+                    (strncmp(node->id, value, strlen(value)) == 0 && node->id[strlen(value)] == '-');
+                else if (op[0] == '^') ok = strncmp(node->id, value, strlen(value)) == 0;
+                else if (op[0] == '$') { size_t x=strlen(node->id), y=strlen(value); ok=x>=y && !strcmp(node->id+x-y,value); }
+                else if (op[0] == '*') ok = strstr(node->id, value) != NULL;
+                else ok = !strcmp(node->id, value);
+            } else if (!strcmp(name, "class")) {
+                if (!op) ok = node->cls[0] != 0;
+                else if (op[0] == '~') ok = css_class_has(node->cls, value);
+                else if (op[0] == '|') ok = !strcmp(node->cls, value) ||
+                    (strncmp(node->cls, value, strlen(value)) == 0 && node->cls[strlen(value)] == '-');
+                else if (op[0] == '^') ok = strncmp(node->cls, value, strlen(value)) == 0;
+                else if (op[0] == '$') { size_t x=strlen(node->cls), y=strlen(value); ok=x>=y && !strcmp(node->cls+x-y,value); }
+                else if (op[0] == '*') ok = strstr(node->cls, value) != NULL;
+                else ok = !strcmp(node->cls, value);
+            }
+            if (!ok) return 0;
+        } else if (*p == '#') {
+            char name[64]; size_t n = 0; p++;
+            while (*p && (isalnum((unsigned char)*p) || *p == '-' || *p == '_')) {
+                if (n + 1 < sizeof(name)) name[n++] = *p;
+                p++;
+            }
+            name[n] = 0;
+            if (!n || strcmp(node->id, name)) return 0;
+        } else if (*p == '.') {
+            char name[64]; size_t n = 0; p++;
+            while (*p && (isalnum((unsigned char)*p) || *p == '-' || *p == '_')) {
+                if (n + 1 < sizeof(name)) name[n++] = *p;
+                p++;
+            }
+            name[n] = 0;
+            if (!n || !css_class_has(node->cls, name)) return 0;
+        } else if (*p == ':') {
+            char name[40]; size_t n = 0; char arg[48] = {0}; p++;
+            while (*p && (isalnum((unsigned char)*p) || *p == '-')) {
+                if (n + 1 < sizeof(name)) name[n++] = *p;
+                p++;
+            }
+            name[n] = 0;
+            if (*p == '(') {
+                const char *a = ++p; int level = 1;
+                while (*p && level) { if (*p == '(') level++; else if (*p == ')') level--; if (level) p++; }
+                if (level) return 0;
+                { size_t z = (size_t)(p - a); if (z >= sizeof(arg)) z = sizeof(arg)-1; memcpy(arg, a, z); arg[z] = 0; }
+                p++;
+            }
+            if (!strcmp(name, "active")) { saw_active = 1; if (!active) return 0; }
+            else if (!strcmp(name, "first-child") || !strcmp(name, "last-child") ||
+                     !strcmp(name, "only-child") || !strcmp(name, "nth-child") ||
+                     !strcmp(name, "nth-last-child") || !strcmp(name, "first-of-type") ||
+                     !strcmp(name, "last-of-type") || !strcmp(name, "nth-of-type") ||
+                     !strcmp(name, "nth-last-of-type")) {
+                int of_type = strstr(name, "of-type") != NULL;
+                int from_end = strstr(name, "last") != NULL;
+                int pos = css_sibling_index(r, index, node, of_type, from_end);
+                int count = css_sibling_index(r, index, node, of_type, 1) +
+                            css_sibling_index(r, index, node, of_type, 0) - 1;
+                if (!strcmp(name, "first-child") || !strcmp(name, "first-of-type")) { if (pos != 1) return 0; }
+                else if (!strcmp(name, "last-child") || !strcmp(name, "last-of-type")) { if (pos != 1) return 0; }
+                else if (!strcmp(name, "only-child")) { if (count != 1) return 0; }
+                else if (!css_nth_matches(pos, arg)) return 0;
+            } else if (!strcmp(name, "not") || !strcmp(name, "is") || !strcmp(name, "where")) {
+                int m = css_compound_matches(arg, r, index, node, active);
+                if ((!strcmp(name, "not") && m) || (strcmp(name, "not") && !m)) return 0;
+            } else return 0; /* unsupported pseudo-classes never match broadly */
+        } else if (isalpha((unsigned char)*p) || *p == '_') {
+            char tag[32]; size_t n = 0;
+            while (*p && (isalnum((unsigned char)*p) || *p == '-' || *p == '_')) {
+                if (n + 1 < sizeof(tag)) tag[n++] = *p;
+                p++;
+            }
+            tag[n] = 0;
+            if (!ci_eq(tag, node->tag)) return 0;
+        } else return 0;
+    }
+    /* Active-state rules are deliberately exclusive, preserving the VCM
+       press/release behavior of the previous selector implementation. */
+    return active ? saw_active : !saw_active;
+}
+
+static int css_match_parts(const CwvRenderer *r, int index,
+                           const CwvNode *candidate, CssSelectorPart *parts,
+                           int part_count, int part, int active) {
+    int parent, i;
+    if (part < 0) return 1;
+    if (!css_compound_matches(parts[part].text, r, index, candidate, active)) return 0;
+    if (part == 0) return 1;
+    switch (parts[part].relation) {
+    case '>':
+        parent = css_find_parent(r, index, candidate->depth);
+        return parent >= 0 && css_match_parts(r, parent, &r->nodes[parent], parts, part_count, part - 1, active);
+    case '+':
+    case '~':
+        parent = css_find_parent(r, index, candidate->depth);
+        for (i = index - 1; i >= 0; --i) {
+            if (parent >= 0 && r->nodes[i].depth <= r->nodes[parent].depth) break;
+            if (!r->nodes[i].is_box || r->nodes[i].depth != candidate->depth) continue;
+            if (parts[part].relation == '+' )
+                return css_match_parts(r, i, &r->nodes[i], parts, part_count, part - 1, active);
+            if (css_match_parts(r, i, &r->nodes[i], parts, part_count, part - 1, active)) return 1;
+        }
+        return 0;
+    default: /* descendant */
+        parent = css_find_parent(r, index, candidate->depth);
+        while (parent >= 0) {
+            if (css_match_parts(r, parent, &r->nodes[parent], parts, part_count, part - 1, active)) return 1;
+            parent = css_find_parent(r, parent, r->nodes[parent].depth);
+        }
+        return 0;
+    }
+}
+
+static int selector_matches_context(const char *sel, const CwvRenderer *r,
+                                    int index, const CwvNode *candidate,
+                                    int active) {
+    if (!sel || !candidate) return 0;
+    /* Tokenize selector into left-to-right compounds, retaining combinators. */
+    {
+        char work[512]; char *q; char comb[CSS_SEL_MAX_PARTS];
+        CssSelectorPart parts[CSS_SEL_MAX_PARTS];
+        int n = 0; memset(comb, ' ', sizeof(comb)); snprintf(work, sizeof(work), "%s", sel); q = work;
+        while (*q && n < CSS_SEL_MAX_PARTS) {
+            char *a; int quote = 0, depth = 0, bracket = 0;
+            while (isspace((unsigned char)*q)) q++;
+            if (!*q || *q == ',') break;
+            a = q;
+            while (*q) {
+                if ((*q == '\'' || *q == '"') && (!quote || quote == *q)) quote = quote ? 0 : *q;
+                else if (!quote && *q == '(') depth++;
+                else if (!quote && *q == ')' && depth) depth--;
+                if (!quote && *q == '[') bracket++;
+                else if (!quote && *q == ']' && bracket) bracket--;
+                if (!quote && !depth && !bracket && (isspace((unsigned char)*q) || *q == '>' || *q == '+' || *q == '~')) break;
+                q++;
+            }
+            { size_t z = (size_t)(q-a); if (z >= sizeof(parts[n].text)) z = sizeof(parts[n].text)-1; memcpy(parts[n].text,a,z); parts[n].text[z]=0; }
+            n++;
+            while (isspace((unsigned char)*q)) q++;
+            if (*q == '>' || *q == '+' || *q == '~') { comb[n] = *q++; while (isspace((unsigned char)*q)) q++; }
+        }
+        if (!n || (*q && *q != ',')) return 0;
+        for (int k = 0; k < n; ++k) parts[k].relation = k ? comb[k] : ' ';
+        /* Evaluate from rightmost compound to leftmost. */
+        return css_match_parts(r, index, candidate, parts, n, n-1, active);
+    }
+}
+
+static char *css_top_level_comma(char *s) {
+    int quote = 0, bracket = 0, paren = 0;
+    for (; *s; ++s) {
+        if ((*s == '\'' || *s == '\"') && (!quote || quote == *s))
+            quote = quote ? 0 : *s;
+        else if (!quote && *s == '[') bracket++;
+        else if (!quote && *s == ']' && bracket) bracket--;
+        else if (!quote && !bracket && *s == '(') paren++;
+        else if (!quote && !bracket && *s == ')' && paren) paren--;
+        else if (!quote && !bracket && !paren && *s == ',') return s;
+    }
+    return NULL;
+}
+
 int selector_matches(const char *sel, const char *tag,
-                            const char *id, const char *cls, int active) {
-    char list[256];
-    snprintf(list, sizeof(list), "%s", sel);
-    char *p = list;
+                     const char *id, const char *cls, int active) {
+    CwvNode n; CwvRenderer empty; char list[512]; char *p;
+    memset(&n, 0, sizeof(n)); memset(&empty, 0, sizeof(empty));
+    snprintf(n.tag, sizeof(n.tag), "%s", tag ? tag : "");
+    snprintf(n.id, sizeof(n.id), "%s", id ? id : "");
+    snprintf(n.cls, sizeof(n.cls), "%s", cls ? cls : "");
+    n.is_box = 1;
+    if (!sel) return 0;
+    snprintf(list, sizeof(list), "%s", sel); p = list;
     while (p) {
-        char *comma = strchr(p, ',');
+        char *comma = css_top_level_comma(p);
         if (comma) *comma = 0;
         trim(p);
-        if (*p && selector_matches_one(p, tag, id, cls, active)) return 1;
+        /* This context-free compatibility entry point can match compounds;
+           tree relationships use selector_matches_node and fail without context. */
+        if (*p && selector_matches_context(p, &empty, 0, &n, active)) return 1;
         if (!comma) break;
         p = comma + 1;
     }
     return 0;
 }
 
+int selector_parent_index(const CwvRenderer *r, int index) {
+    if (!r || index < 0 || index >= r->node_count) return -1;
+    return css_find_parent(r, index, r->nodes[index].depth);
+}
+
+int selector_matches_node(const char *sel, const CwvRenderer *r, int index, int active) {
+    char list[512]; char *p;
+    if (!r || index < 0 || index >= r->node_count) return 0;
+    snprintf(list, sizeof(list), "%s", sel ? sel : ""); p = list;
+    while (p) {
+        char *comma = css_top_level_comma(p);
+        if (comma) *comma = 0;
+        trim(p);
+        if (*p && selector_matches_context(p, r, index, &r->nodes[index], active)) return 1;
+        if (!comma) break;
+        p = comma + 1;
+    }
+    return 0;
+}
+
+/* These pseudo-classes depend on following siblings. During recursive HTML
+ * parsing they cannot be decided safely, so they are applied once the full
+ * flattened tree has been built. */
+static int css_selector_deferred(const char *s) {
+    return s && (strstr(s, ":last-child") || strstr(s, ":nth-last-child") ||
+                 strstr(s, ":last-of-type") || strstr(s, ":nth-last-of-type") ||
+                 strstr(s, ":only-child"));
+}
+
 /* Apply every matching rule (in source order) to the node. */
 void apply_rules(CwvRenderer *r, CwvNode *n,
                         const char *id, const char *cls, int active) {
-    int i;
-    for (i = 0; i < r->rule_count; i++)
-        if (selector_matches(r->rules[i].selector, n->tag, id, cls, active))
-            style_apply(n, r->rules[i].declarations);
+    int i, node_index = r ? r->node_count : 0;
+    if (!r || !n) return;
+    if (id) snprintf(n->id, sizeof(n->id), "%s", id);
+    if (cls) snprintf(n->cls, sizeof(n->cls), "%s", cls);
+    for (i = 0; i < r->node_count; ++i) {
+        if (&r->nodes[i] == n) { node_index = i; break; }
+    }
+    for (i = 0; i < r->rule_count; i++) {
+        char selectors[256];
+        char *part;
+        snprintf(selectors, sizeof(selectors), "%s", r->rules[i].selector);
+        part = selectors;
+        while (part) {
+            char *comma = css_top_level_comma(part);
+            if (comma) *comma = 0;
+            trim(part);
+            if (*part && !css_selector_deferred(part) &&
+                selector_matches_context(part, r, node_index, n, active)) {
+                style_apply(n, r->rules[i].declarations);
+                break;
+            }
+            if (!comma) break;
+            part = comma + 1;
+        }
+    }
+}
+
+
+/* Apply selectors that need knowledge of following siblings after the HTML
+ * parser has completed. The normal rules were already applied in source
+ * order during parsing; this pass considers only deferred selector parts. */
+void apply_deferred_css_rules(CwvRenderer *r) {
+    int i, j;
+    if (!r) return;
+    for (i = 0; i < r->node_count; ++i) {
+        CwvNode *n = &r->nodes[i];
+        for (j = 0; j < r->rule_count; ++j) {
+            char selectors[256]; char *part;
+            snprintf(selectors, sizeof(selectors), "%s", r->rules[j].selector);
+            part = selectors;
+            while (part) {
+                char *comma = css_top_level_comma(part);
+                if (comma) *comma = 0;
+                trim(part);
+                if (*part && css_selector_deferred(part) &&
+                    selector_matches_context(part, r, i, n, 0)) {
+                    style_apply(n, r->rules[j].declarations);
+                    break;
+                }
+                if (!comma) break;
+                part = comma + 1;
+            }
+        }
+    }
 }

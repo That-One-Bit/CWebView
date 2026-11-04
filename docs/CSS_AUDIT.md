@@ -2,6 +2,31 @@
 
 This audit covers every declaration name registered in `sources/shared/sources/web/css/cwv_css.c` (the actual accepted-key registry), checked against the shared layout and paint consumers. Unsupported CSS names are ignored; this file does not claim full Chromium compatibility.
 
+## Selector status
+
+The CSS rule engine and JavaScript `querySelector`, `querySelectorAll`,
+`Element.matches()`, and `Element.closest()` share a tree-aware selector
+matcher. Supported forms include:
+
+- Type, universal, ID, class, and compound selectors (`button.primary#save`).
+- Descendant, child (`>`), adjacent-sibling (`+`), and general-sibling (`~`) combinators.
+- Comma-separated selector lists.
+- `:first-child`, `:last-child`, `:only-child`, `:nth-child(an+b)`,
+  `:nth-last-child(an+b)`, `:first-of-type`, `:last-of-type`,
+  `:nth-of-type(an+b)`, and `:nth-last-of-type(an+b)`.
+- Compound `:not()`, `:is()`, and `:where()` arguments.
+- Attribute subset: `[id]`, `[class]`, `[disabled]`, exact ID/class
+  values, class token matching (`[class~=value]`), and prefix/suffix/substring
+  operators for ID and class values.
+- `:active` remains the VCM press-state pseudo-class.
+
+Selectors are bounded to 16 compounds and 256 characters per stored rule.
+Attribute matching is limited to fields the current DOM node stores; this is
+not a general arbitrary-attribute DOM. Complex selector-list parsing inside
+pseudo-class arguments, pseudo-elements, namespace selectors, and the full
+CSS Selectors Level 4 grammar are not implemented. Structural selectors that
+need following siblings are evaluated after the HTML tree is complete.
+
 ## Property status
 
 | Property or group | Status | Behavior and limits |

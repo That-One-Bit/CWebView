@@ -1,11 +1,23 @@
 <html>
-<head><style>#box { border: 1px solid black; }</style></head>
+<head><style>
+#box { border: 1px solid black; }
+#selroot > div.child:nth-child(2) { background: #123456; color: #ffffff; }
+.wrap .deep { background: #234567; }
+#selroot > div.child:not(.skip) { border: 2px solid #abcdef; }
+#selroot > div.child:last-child { background: #456789; }
+</style></head>
 <body>
 <div id="out">before</div>
 <button id="go">Press me</button>
 <a id="lnk" href="other.html">a link</a>
 <a id="lnk2" href="second.html">plain link</a>
 <div id="box">stale</div>
+<div id="selroot" class="wrap">
+  <div class="child">first</div>
+  <div class="child hot">second</div>
+  <div class="child skip"><div class="deep">nested</div></div>
+</div>
+<div id="otherroot"><div class="child">other</div></div>
 <script>
 console.log("script start");
 document.getElementById("out").textContent = "after";
@@ -14,6 +26,23 @@ box.style.cssText = "border: 4px double #123456; background: #101828; color: #e8
 box.textContent = "fresh";
 var all = document.querySelectorAll("#box, div");
 console.log("q count " + all.length);
+var direct = document.querySelectorAll("#selroot > div.child");
+var nested = document.querySelectorAll(".wrap .deep");
+var second = document.querySelectorAll("#selroot > div.child:nth-child(2)");
+var last = document.querySelectorAll("#selroot > div.child:nth-last-child(1)");
+var adjacent = document.querySelectorAll("#selroot > div.child + div.child");
+var general = document.querySelectorAll("#selroot > div.child ~ div.child");
+var byIdAttr = document.querySelectorAll('[id="selroot"]');
+var byClassAttr = document.querySelectorAll('[class~="hot"]');
+var wrongParentNth = document.querySelectorAll("#otherroot > div.child:nth-child(2)");
+var secondElement = document.querySelector("#selroot > div.child.hot");
+var elementMatches = secondElement.matches("#selroot > div.child.hot");
+var elementClosest = secondElement.closest("#selroot");
+var nthType = document.querySelectorAll("#selroot > div:nth-of-type(2)");
+var firstChild = document.querySelectorAll("#selroot > div:first-child");
+var isHot = document.querySelectorAll("#selroot > div:is(.hot)");
+var whereSkip = document.querySelectorAll("#selroot > div:where(.skip)");
+console.log("selector counts " + direct.length + "/" + nested.length + "/" + second.length + "/" + last.length + "/" + adjacent.length + "/" + general.length + "/" + byIdAttr.length + "/" + byClassAttr.length + "/" + wrongParentNth.length + "/" + nthType.length + "/" + firstChild.length + "/" + isHot.length + "/" + whereSkip.length + "/" + (elementMatches ? 1 : 0) + "/" + (elementClosest ? 1 : 0));
 document.getElementById("out").hidden = true;
 document.getElementById("out").hidden = false;
 var b = document.getElementById("go");

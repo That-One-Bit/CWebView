@@ -382,6 +382,29 @@ static duk_ret_t js_prop_class_set(duk_context *ctx) {
     return 0;
 }
 
+/* Element.matches() and closest() use the same selector matcher as CSS and
+ * document.querySelector(All), including ancestor/sibling relationships. */
+static duk_ret_t js_el_matches(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    const char *sel = duk_to_string(ctx, 0);
+    duk_push_boolean(ctx, r && idx >= 0 && selector_matches_node(sel, r, idx, 0));
+    return 1;
+}
+
+static duk_ret_t js_el_closest(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    const char *sel = duk_to_string(ctx, 0);
+    if (!r || idx < 0) { duk_push_null(ctx); return 1; }
+    while (idx >= 0) {
+        if (selector_matches_node(sel, r, idx, 0)) { js_push_element(ctx, idx); return 1; }
+        idx = selector_parent_index(r, idx);
+    }
+    duk_push_null(ctx);
+    return 1;
+}
+
 /* addEventListener("click", fn): the standard activation listener.
  * Returns true when the listener was registered (false: wrong event name
  * or table full). */
@@ -2478,9 +2501,9 @@ static duk_ret_t js_prop_style_get(duk_context *ctx) {
  * document + query engine
  * ------------------------------------------------------------------------ */
 
-/* The selector forms supported are exactly the CSS engine's (see
- * selector_matches in cwv_css.c): "tag", "#id", ".class",
- * "tag.class", "tag#id.class", and comma-separated lists. */
+/* querySelector/querySelectorAll use the shared tree-aware CSS selector
+ * matcher: compound selectors, descendant/child/adjacent/general sibling
+ * combinators, structural nth-child families, and comma-separated lists. */
 
 static duk_ret_t js_doc_get_element_by_id(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
@@ -2505,8 +2528,7 @@ static duk_ret_t js_doc_query_selector(duk_context *ctx) {
     int i, found = -1;
     if (!r) { duk_push_null(ctx); return 1; }
     for (i = 0; i < r->node_count; i++) {
-        const CwvNode *n = &r->nodes[i];
-        if (selector_matches(sel, n->tag, n->id, n->cls, 0)) { found = i; break; }
+        if (selector_matches_node(sel, r, i, 0)) { found = i; break; }
     }
     js_push_element(ctx, found);
     return 1;
@@ -2520,8 +2542,7 @@ static duk_ret_t js_doc_query_selector_all(duk_context *ctx) {
     if (!r) return 1;
     int count = 0;
     for (i = 0; i < r->node_count; i++) {
-        const CwvNode *n = &r->nodes[i];
-        if (!selector_matches(sel, n->tag, n->id, n->cls, 0)) continue;
+        if (!selector_matches_node(sel, r, i, 0)) continue;
         js_push_element(ctx, i);
         duk_put_prop_index(ctx, -2, count++);
     }
@@ -2747,6 +2768,8 @@ static const JsFn JS_DOCUMENT_METHODS[] = {
 
 static const JsFn JS_ELEMENT_METHODS[] = {
     { "addEventListener",    js_el_add_event_listener },
+    { "closest",             js_el_closest },
+    { "matches",             js_el_matches },
     { "getContext",          js_el_get_context },
     { "removeEventListener", js_el_remove_event_listener },
 };

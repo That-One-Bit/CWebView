@@ -70,7 +70,7 @@
  * ==========================================================================*/
 
 typedef struct {
-    char selector[128];       /* e.g. ".card, .note" (as written, unexpanded) */
+    char selector[256];       /* selector list, retained as authored */
     char declarations[2048]; /* e.g. "color: red; margin: 4px" */
 } CwvCssRule;
 
@@ -520,9 +520,12 @@ void style_apply(CwvNode *n, const char *style);          /* "k: v; k2: v2" -> n
  * because inheritance was baked in at parse time (see cwv_css.c). */
 void style_apply_inline(CwvRenderer *r, CwvNode *root, const char *style);
 void apply_rules(CwvRenderer *r, CwvNode *n, const char *id,
-                 const char *cls, int active);               /* match+apply all rules */
+                 const char *cls, int active);
+void apply_deferred_css_rules(CwvRenderer *r); /* structural rules needing full tree */
 int selector_matches(const char *sel, const char *tag, const char *id,
-                     const char *cls, int active);            /* one selector list */
+                     const char *cls, int active);
+int selector_matches_node(const char *sel, const CwvRenderer *r, int index, int active);
+int selector_parent_index(const CwvRenderer *r, int index); /* tree-aware selector list */
 
 /* ----------------------------------------------------------------------------
  * HTML side (defined in cwv_html.c)

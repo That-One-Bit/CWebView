@@ -2771,6 +2771,7 @@ void parse_html(CwvRenderer *r) {
     root.background = r->body_background;
     root.has_background = 0;
     parse_html_range(r, r->html, r->html + strlen(r->html), &root);
+    apply_deferred_css_rules(r);
     if (!r->body_background_explicit)
         r->body_background = r->theme_dark ? rgba(0, 0, 0, 255) : rgba(245, 245, 245, 255);
     if (!r->body_color_explicit)

@@ -166,9 +166,17 @@ pages). `<textarea>` remains out of scope for now.
 `border-style: double` and dashed/dotted borders, text-align center,
 `overflow: hidden|visible|scroll`, `display: none|inline|inline-block`,
 width/height, margins, padding — it's all already supported per-tag AND per
-CSS selector (`#id`, `.class`, `tag`, `tag.class`, `tag#id.class`, and
-`:active` for VCM bindings). Check `CSS_PROPERTIES[]` for the current list
-before writing code — CSS is cheaper than C.
+CSS selectors include compound tag/ID/class forms, descendant/child/adjacent/
+general-sibling combinators (`.menu > button`, `#panel .title`, `h2 + p`),
+comma-separated lists, structural pseudo-classes (`:first-child`, `:last-child`,
+`:nth-child()`, `:nth-of-type()`, and their supported reverse forms),
+`:not()` / `:is()` / `:where()` for compound selectors, a subset of attribute
+selectors, and `:active` for VCM bindings. The same tree-aware matcher backs
+CSS rules, `querySelector` / `querySelectorAll`, `matches()`, and `closest()`.
+This is still a bounded
+subset rather than a full browser selector implementation; see
+`docs/CSS_AUDIT.md` for details. Check `CSS_PROPERTIES[]` for the current
+property list before writing code — CSS is cheaper than C.
 
 ## Proving you didn't break anything (the golden test)
 

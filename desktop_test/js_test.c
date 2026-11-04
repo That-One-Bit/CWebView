@@ -72,6 +72,7 @@ int main(void) {
     bad += check(log, "navigator-platform=PlayStation Vita (test stub);window=PlayStation Vita (test stub)");
     bad += check(log, "log: timer fired");
     bad += check(log, "log: q count");
+    bad += check(log, "log: selector counts 3/1/1/1/2/2/1/1/0/1/1/1/1/1/1");
 
     /* node mutations visible in the renderer state */
     CwvRenderer *r = (CwvRenderer *)be.userdata;
@@ -88,6 +89,18 @@ int main(void) {
         if (!strcmp(r->id_map[i].id, "lnk")) lnk_i = r->id_map[i].node_index;
     printf("ids: out=%d box=%d go=%d lnk(text)=%d\n", out_i, box_i, go_i, lnk_i);
     if (out_i < 0 || box_i < 0 || go_i < 0 || lnk_i < 0) { printf("MISSING id node\n"); return 1; }
+    int sel_second = -1, sel_deep = -1, sel_last = -1;
+    for (int i = 0; i < r->node_count; ++i) {
+        if (!r->nodes[i].is_box) continue;
+        if (r->nodes[i].background == 0xFF563412) sel_second = i;
+        if (r->nodes[i].background == 0xFF674523) sel_deep = i;
+        if (r->nodes[i].background == 0xFF896745) sel_last = i;
+    }
+    if (sel_second < 0 || sel_deep < 0 || sel_last < 0 ||
+        r->nodes[sel_second].border_width < 1.99f) {
+        printf("CSS relationship/nth-child/:not styling missing: second=%d deep=%d last=%d\n", sel_second, sel_deep, sel_last);
+        bad++;
+    }
 
     /* the 'out' box: its first text child must read "after" (js_text_owner) */
     int owner = -1;
