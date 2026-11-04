@@ -15,7 +15,12 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
 .note { color: #c5d0df; }
 .pattern-row { display: flex; flex-wrap: wrap; gap: 10px; }
 .pattern-sample { margin: 0; }
-.pattern-sample canvas { width: 64px; height: 32px; image-rendering: pixelated; }
+/* Use simple ID selectors here: the lightweight CWV CSS selector engine
+   does not yet implement every descendant-selector form. */
+#pattern-repeat { width: 64px; height: 32px; image-rendering: pixelated; }
+#pattern-repeat-x { width: 64px; height: 32px; image-rendering: pixelated; }
+#pattern-repeat-y { width: 64px; height: 32px; image-rendering: pixelated; }
+#pattern-no-repeat { width: 64px; height: 32px; image-rendering: pixelated; }
 .pattern-sample figcaption { font-size: 12px; color: #c5d0df; }
 .hidden-source { display: none; }
 #scroll-surface { width: 280px; height: 88px; }
@@ -62,6 +67,8 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
         ctx.globalAlpha = 0.55; ctx.fillStyle = "#ffeb3b"; ctx.fillRect(120, 12, 46, 28); ctx.globalAlpha = 1;
         ctx.fillStyle = "#ffffff"; ctx.fillRect(176, 12, 48, 34);
         ctx.save(); ctx.translate(8, 0); ctx.clearRect(176, 12, 20, 20); ctx.restore();
+        if (pixel(ctx, 194, 20)[3] !== 0 || pixel(ctx, 180, 20)[3] !== 255)
+            fail("transformed clearRect clipped the wrong part of the white test square");
         ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 2;
         ctx.beginPath(); ctx.moveTo(14, 58); ctx.lineTo(82, 58);
         ctx.save(); ctx.translate(12, 0); ctx.strokeRect(90, 48, 22, 18); ctx.clearRect(120, 48, 8, 8); ctx.restore();

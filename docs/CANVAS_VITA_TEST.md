@@ -20,6 +20,8 @@ The runtime checks `<app-dir>/package.jsonc` and `<app-dir>/web/package.jsonc` f
 
 ## What the page tests
 
+Canvas elements are presented with point sampling so transparent `clearRect()` boundaries remain crisp and do not pick up neighbouring opaque pixels through linear filtering. The smoke page sizes each repetition sample with simple ID selectors because the lightweight CSS selector engine does not yet support every descendant-selector form.
+
 The first canvas exercises the Canvas work added from the affine rectangle fixes (`6c3fc97`) onward: colored rectangles, alpha compositing, clearing, transformed `strokeRect()`/`clearRect()` with current-path preservation, path filling, `rect()`, curves and arcs, context identity, affine transform operations and matrix restoration, dashed strokes, all line-cap and line-join modes, miter-limit fallback, nested clip intersections, `nonzero`/`evenodd` clipping, clipped clearing, linear/radial gradient fills and strokes, bitmap text and text metrics, canvas and HTML-image `drawImage()` forms, all four CanvasPattern repetition modes, and ImageData read/write behavior. The smoke page checks out-of-bounds transparent reads, dirty-rectangle writes, and that `putImageData()` bypasses the current transform, clip, and `globalAlpha`. It also checks that assigning a canvas dimension resets the bitmap and supported context state. The second canvas is intentionally placed after a tall spacer and redraws continuously. Scroll through it and check that:
 
 - the canvas follows its normal document position rather than sticking to the screen;

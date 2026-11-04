@@ -2,6 +2,7 @@
 # Unreleased
 
 - Added Canvas 2D `createPattern()` for canvas and HTML image sources with `repeat`, `repeat-x`, `repeat-y`, and `no-repeat`, plus `createImageData()`, `getImageData()`, and `putImageData()` backed by `Uint8ClampedArray` RGBA data. ImageData reads outside the bitmap return transparent pixels; dirty-rectangle writes are supported and ignore transforms, clipping, and global alpha. Added a full cross-platform smoke-page runner and pixel-level coverage for pattern modes, image-backed patterns, and ImageData behavior. Pattern transforms, compositing modes, and full browser Canvas parity remain unsupported.
+- Corrected the Canvas smoke page pattern sample sizing to use simple ID selectors supported by CWV, rather than a descendant selector that Chrome accepted but CWV did not. Added a transformed `clearRect()` alpha-boundary assertion and changed canvas-element texture presentation to point sampling so transparent pixel edges do not acquire linear-filter halos.
 
 - Added experimental Canvas 2D `ellipse()` path support with independent radii, rotation, angle ranges, and anticlockwise direction; extended desktop and hardware smoke tests. Arc angle normalization now rejects non-finite spans and uses bounded modulo normalization. Platform build scripts no longer install host packages, SDKs, ports, or optional tool packages; they use developer-managed toolchains.
 

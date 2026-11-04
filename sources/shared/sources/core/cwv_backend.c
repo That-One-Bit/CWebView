@@ -2520,6 +2520,13 @@ static void canvas_refresh_texture(CwvNode *n) {
     if (n->canvas_texture &&
         cwv_tex_update_rgba_buffer(n->canvas_texture, n->canvas_pixels,
                                    n->canvas_width, n->canvas_height)) {
+        /* A canvas is already a raster surface. Linear filtering can blend
+         * transparent clearRect edges with neighbouring opaque pixels and
+         * create one-pixel halos at native-size or integer-scaled displays.
+         * Keep its backing pixels exact; image smoothing belongs to drawImage,
+         * not to presentation of the canvas element itself. */
+        cwv_tex_set_filter(n->canvas_texture, CWV_TEX_FILTER_POINT,
+                           CWV_TEX_FILTER_POINT);
         n->canvas_dirty = 0;
         return;
     }
@@ -2528,6 +2535,8 @@ static void canvas_refresh_texture(CwvNode *n) {
     if (next) {
         if (n->canvas_texture) cwv_tex_free(n->canvas_texture);
         n->canvas_texture = next;
+        cwv_tex_set_filter(n->canvas_texture, CWV_TEX_FILTER_POINT,
+                           CWV_TEX_FILTER_POINT);
         n->canvas_dirty = 0;
     }
 }
