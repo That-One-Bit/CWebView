@@ -5,12 +5,18 @@
 .wrap .deep { background: #234567; }
 #selroot > div.child:not(.skip) { border: 2px solid #abcdef; }
 #selroot > div.child:last-child { background: #456789; }
+#empty-probe:empty { background: #765432; }
+#disabled-probe:disabled { background: #654321; }
+#enabled-probe:enabled { background: #345678; }
 </style></head>
 <body>
 <div id="out">before</div>
 <button id="go">Press me</button>
 <a id="lnk" href="other.html">a link</a>
 <a id="lnk2" href="second.html">plain link</a>
+<button id="disabled-probe" disabled>Disabled</button>
+<button id="enabled-probe">Enabled</button>
+<div id="empty-probe"></div>
 <div id="box">stale</div>
 <div id="selroot" class="wrap">
   <div class="child">first</div>
@@ -42,7 +48,12 @@ var nthType = document.querySelectorAll("#selroot > div:nth-of-type(2)");
 var firstChild = document.querySelectorAll("#selroot > div:first-child");
 var isHot = document.querySelectorAll("#selroot > div:is(.hot)");
 var whereSkip = document.querySelectorAll("#selroot > div:where(.skip)");
-console.log("selector counts " + direct.length + "/" + nested.length + "/" + second.length + "/" + last.length + "/" + adjacent.length + "/" + general.length + "/" + byIdAttr.length + "/" + byClassAttr.length + "/" + wrongParentNth.length + "/" + nthType.length + "/" + firstChild.length + "/" + isHot.length + "/" + whereSkip.length + "/" + (elementMatches ? 1 : 0) + "/" + (elementClosest ? 1 : 0));
+var notEither = document.querySelectorAll("#selroot > div:not(.hot, .skip)");
+var disabled = document.querySelectorAll("button:disabled");
+var enabled = document.querySelectorAll("button:enabled");
+var empty = document.querySelectorAll("#empty-probe:empty");
+var links = document.querySelectorAll("a:any-link");
+console.log("selector counts " + direct.length + "/" + nested.length + "/" + second.length + "/" + last.length + "/" + adjacent.length + "/" + general.length + "/" + byIdAttr.length + "/" + byClassAttr.length + "/" + wrongParentNth.length + "/" + nthType.length + "/" + firstChild.length + "/" + isHot.length + "/" + whereSkip.length + "/" + notEither.length + "/" + (elementMatches ? 1 : 0) + "/" + (elementClosest ? 1 : 0) + "/" + disabled.length + "/" + enabled.length + "/" + empty.length + "/" + links.length);
 document.getElementById("out").hidden = true;
 document.getElementById("out").hidden = false;
 var b = document.getElementById("go");

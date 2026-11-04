@@ -1270,6 +1270,39 @@ static int css_sibling_index(const CwvRenderer *r, int index,
 }
 
 static int css_compound_matches(const char *compound, const CwvRenderer *r,
+                                int index, const CwvNode *node, int active);
+
+/* :not(), :is(), and :where() accept comma-separated compound alternatives.
+ * Keep this bounded parser independent from the top-level selector-list
+ * splitter so commas inside nested pseudo arguments and attribute strings
+ * are not treated as separators. Complex combinators inside these arguments
+ * remain intentionally unsupported. */
+static int css_compound_list_matches(const char *list, const CwvRenderer *r,
+                                     int index, const CwvNode *node, int active) {
+    char item[128]; size_t used = 0; int quote = 0, bracket = 0, paren = 0;
+    const char *p = list ? list : "";
+    for (;;) {
+        char c = *p;
+        if ((c == '\'' || c == '\"') && (!quote || quote == c))
+            quote = quote ? 0 : c;
+        else if (!quote && c == '[') bracket++;
+        else if (!quote && c == ']' && bracket) bracket--;
+        else if (!quote && !bracket && c == '(') paren++;
+        else if (!quote && !bracket && c == ')' && paren) paren--;
+        if ((!c || (c == ',' && !quote && !bracket && !paren))) {
+            item[used] = 0; trim(item);
+            if (item[0] && css_compound_matches(item, r, index, node, active)) return 1;
+            used = 0;
+            if (!c) break;
+        } else if (used + 1 < sizeof(item)) item[used++] = c;
+        else return 0;
+        if (!c) break;
+        p++;
+    }
+    return 0;
+}
+
+static int css_compound_matches(const char *compound, const CwvRenderer *r,
                                 int index, const CwvNode *node, int active) {
     const char *p = compound;
     int saw_active = 0;
@@ -1339,7 +1372,7 @@ static int css_compound_matches(const char *compound, const CwvRenderer *r,
             name[n] = 0;
             if (!n || !css_class_has(node->cls, name)) return 0;
         } else if (*p == ':') {
-            char name[40]; size_t n = 0; char arg[48] = {0}; p++;
+            char name[40]; size_t n = 0; char arg[128] = {0}; p++;
             while (*p && (isalnum((unsigned char)*p) || *p == '-')) {
                 if (n + 1 < sizeof(name)) name[n++] = *p;
                 p++;
@@ -1353,7 +1386,27 @@ static int css_compound_matches(const char *compound, const CwvRenderer *r,
                 p++;
             }
             if (!strcmp(name, "active")) { saw_active = 1; if (!active) return 0; }
-            else if (!strcmp(name, "first-child") || !strcmp(name, "last-child") ||
+            else if (!strcmp(name, "disabled")) { if (!node->disabled) return 0; }
+            else if (!strcmp(name, "enabled")) {
+                if (node->disabled || !(node->is_button || node->is_textfield ||
+                    node->is_select || node->is_option)) return 0;
+            } else if (!strcmp(name, "checked")) {
+                if (!node->option_selected) return 0;
+            } else if (!strcmp(name, "link") || !strcmp(name, "any-link")) {
+                if (!node->is_link) return 0;
+            } else if (!strcmp(name, "root")) {
+                if (css_find_parent(r, index, node->depth) >= 0) return 0;
+            } else if (!strcmp(name, "empty")) {
+                int child, has_content = 0;
+                for (child = index + 1; r && child < r->node_count; ++child) {
+                    if (r->nodes[child].depth <= node->depth) break;
+                    if (r->nodes[child].depth == node->depth + 1) {
+                        has_content = 1;
+                        break;
+                    }
+                }
+                if (has_content) return 0;
+            } else if (!strcmp(name, "first-child") || !strcmp(name, "last-child") ||
                      !strcmp(name, "only-child") || !strcmp(name, "nth-child") ||
                      !strcmp(name, "nth-last-child") || !strcmp(name, "first-of-type") ||
                      !strcmp(name, "last-of-type") || !strcmp(name, "nth-of-type") ||
@@ -1368,7 +1421,7 @@ static int css_compound_matches(const char *compound, const CwvRenderer *r,
                 else if (!strcmp(name, "only-child")) { if (count != 1) return 0; }
                 else if (!css_nth_matches(pos, arg)) return 0;
             } else if (!strcmp(name, "not") || !strcmp(name, "is") || !strcmp(name, "where")) {
-                int m = css_compound_matches(arg, r, index, node, active);
+                int m = css_compound_list_matches(arg, r, index, node, active);
                 if ((!strcmp(name, "not") && m) || (strcmp(name, "not") && !m)) return 0;
             } else return 0; /* unsupported pseudo-classes never match broadly */
         } else if (isalpha((unsigned char)*p) || *p == '_') {
@@ -1516,7 +1569,7 @@ int selector_matches_node(const char *sel, const CwvRenderer *r, int index, int 
 static int css_selector_deferred(const char *s) {
     return s && (strstr(s, ":last-child") || strstr(s, ":nth-last-child") ||
                  strstr(s, ":last-of-type") || strstr(s, ":nth-last-of-type") ||
-                 strstr(s, ":only-child"));
+                 strstr(s, ":only-child") || strstr(s, ":empty"));
 }
 
 /* Apply every matching rule (in source order) to the node. */

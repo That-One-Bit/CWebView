@@ -14,7 +14,10 @@ matcher. Supported forms include:
 - `:first-child`, `:last-child`, `:only-child`, `:nth-child(an+b)`,
   `:nth-last-child(an+b)`, `:first-of-type`, `:last-of-type`,
   `:nth-of-type(an+b)`, and `:nth-last-of-type(an+b)`.
-- Compound `:not()`, `:is()`, and `:where()` arguments.
+- `:root`, `:empty`, `:disabled`, `:enabled`, `:checked` (currently maps
+  to the renderer's selected-option state), `:link`, and `:any-link`.
+- Compound and comma-separated compound alternatives in `:not()`, `:is()`,
+  and `:where()`; combinators inside these function arguments are not supported.
 - Attribute subset: `[id]`, `[class]`, `[disabled]`, exact ID/class
   values, class token matching (`[class~=value]`), and prefix/suffix/substring
   operators for ID and class values.
