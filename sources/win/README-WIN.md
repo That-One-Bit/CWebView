@@ -169,8 +169,11 @@ The built-in transformer is wired the same way as Wii/Wii U
   straight to `web/index.html`.
 - Text dialog is a small Win32 window, not a per-platform IME service.
 - Scrolling is page-level only; no zoom gestures.
-- The renderer currently uses a 960x544 CPU/GDI software framebuffer; F11
-  enters borderless fullscreen and Windows DPI bitmap virtualization is
-  disabled. The presentation uses point sampling rather than HALFTONE, so
-  scaled output stays crisp rather than blurred, but true per-pixel native
+- The renderer creates its CPU/GDI software framebuffer from the actual
+  client size after the window is shown. This keeps CSS pixels at native
+  physical-pixel size when the app is launched maximized instead of stretching
+  a fixed 960x540 surface. The viewport is currently captured at startup;
+  resizing or maximizing the window after launch still requires a restart.
+  F11 enters borderless fullscreen and Windows DPI bitmap virtualization is
+  disabled. The presentation uses point sampling rather than HALFTONE.
   resolution rendering and GPU acceleration are not implemented yet.

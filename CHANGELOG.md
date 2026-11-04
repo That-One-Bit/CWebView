@@ -4837,3 +4837,11 @@ and confirm the corrected data path on hardware.
 - Corrected viewport-relative percentage handling for inset offsets and applied explicit approximate percentage resolution to margin/padding and selected box dimensions. CSS `box-sizing` now defaults to `content-box`, with `border-box` as an explicit opt-in.
 - Added right/end text alignment and distinct `white-space: pre-wrap` / `pre-line` behavior.
 - Added `docs/CSS_AUDIT.md` covering every registered property and spelling out the renderer's unsupported/incomplete CSS subset.
+
+
+## Unreleased — Windows viewport and Canvas smoke-page corrections
+
+- Windows now sizes its software framebuffer and renderer viewport from the actual client area after the window is shown, avoiding non-uniform stretching of a fixed 960x540 surface on maximized launches. Pointer and CWMenu coordinates use that same viewport. Window resizing after startup still requires a restart.
+- Removed the Canvas smoke page's browser-specific exact `measureText()` width assertion. It now checks finite, positive metrics and that doubling the font size increases the measured width proportionally, allowing native browser fonts and CWV's current bitmap font to be tested without falsely failing Chrome.
+- Enlarged the CanvasPattern test tile from 2x2 to 8x8 with four colored quadrants so all repetition modes are visually distinguishable instead of appearing as high-frequency colored noise.
+- Synchronized the hardware, LIFF, and desktop smoke-page copies.

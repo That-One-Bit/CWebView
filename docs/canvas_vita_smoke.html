@@ -29,14 +29,14 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
 <p class="note">Expected: transformed shapes, cap/join examples, nested clipping with a hole, gradients, bitmap text, decoded images, repeating patterns, and a small pixel-data patch.</p>
 
 <h2>CanvasPattern repetition modes</h2>
-<p>Each sample uses the same 2×2 source. Repeat modes are anchored at the canvas origin: repeat fills the panel, repeat-x fills only its first two rows, repeat-y fills only its first two columns, and no-repeat draws only the source-sized patch.</p>
+<p>Each sample uses the same 8×8 source with four colored quadrants. Repeat modes are anchored at the canvas origin: repeat fills the panel, repeat-x fills only its first eight rows, repeat-y fills only its first eight columns, and no-repeat draws only the source-sized patch.</p>
 <div class="pattern-row">
   <figure class="pattern-sample"><canvas id="pattern-repeat" width="64" height="32"></canvas><figcaption>repeat</figcaption></figure>
   <figure class="pattern-sample"><canvas id="pattern-repeat-x" width="64" height="32"></canvas><figcaption>repeat-x</figcaption></figure>
   <figure class="pattern-sample"><canvas id="pattern-repeat-y" width="64" height="32"></canvas><figcaption>repeat-y</figcaption></figure>
   <figure class="pattern-sample"><canvas id="pattern-no-repeat" width="64" height="32"></canvas><figcaption>no-repeat</figcaption></figure>
 </div>
-<canvas class="hidden-source" id="pattern-source" width="2" height="2"></canvas>
+<canvas class="hidden-source" id="pattern-source" width="8" height="8"></canvas>
 <canvas class="hidden-source" id="image-source" width="2" height="2"></canvas>
 <canvas class="hidden-source" id="resize-check" width="4" height="4"></canvas>
 <img class="hidden-source" id="canvas-image-source" alt="Canvas image source" src="data:image/bmp;base64,Qk32AAAAAAAAADYAAAAoAAAACAAAAAgAAAABABgAAAAAAMAAAAATCwAAEwsAAAAAAAAAAAAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8AAP8A/wAA/wAA/wAA////////AAD/AAD/AP8AAP8AAP8A/wAA/wAA/wAA////////">
@@ -135,7 +135,15 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
         ctx.font = "16px sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
         ctx.fillStyle = "#ffffff"; ctx.fillText("Canvas 2D", 12, 170);
         ctx.strokeStyle = "#ff80ab"; ctx.strokeText("Text", 166, 170);
-        if (ctx.measureText("Canvas 2D").width !== 144) fail("measureText returned an unexpected width");
+        var textWidth16 = ctx.measureText("Canvas 2D").width;
+        ctx.font = "8px sans-serif";
+        var textWidth8 = ctx.measureText("Canvas 2D").width;
+        if (!isFinite(textWidth16) || !isFinite(textWidth8) ||
+            textWidth16 <= 0 || textWidth8 <= 0 ||
+            textWidth16 <= textWidth8 || textWidth16 / textWidth8 < 1.5 ||
+            textWidth16 / textWidth8 > 2.5)
+            fail("measureText did not scale with the font size (16px=" + textWidth16 + ", 8px=" + textWidth8 + ")");
+        ctx.font = "16px sans-serif";
         ctx.save(); ctx.font = "8px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.restore();
         if (ctx.font !== "16px sans-serif" || ctx.textAlign !== "left" || ctx.textBaseline !== "top") fail("text state was not restored");
         ctx.save(); ctx.lineCap = "round"; ctx.lineJoin = "bevel"; ctx.miterLimit = 3;
@@ -181,10 +189,10 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
         /* CanvasPattern from canvas and image sources, all repetition modes. */
         var patternSource = document.getElementById("pattern-source");
         var patternContext = patternSource.getContext("2d");
-        patternContext.fillStyle = "#ff0000"; patternContext.fillRect(0, 0, 1, 1);
-        patternContext.fillStyle = "#00ff00"; patternContext.fillRect(1, 0, 1, 1);
-        patternContext.fillStyle = "#0000ff"; patternContext.fillRect(0, 1, 1, 1);
-        patternContext.fillStyle = "#ffffff"; patternContext.fillRect(1, 1, 1, 1);
+        patternContext.fillStyle = "#ff0000"; patternContext.fillRect(0, 0, 4, 4);
+        patternContext.fillStyle = "#00ff00"; patternContext.fillRect(4, 0, 4, 4);
+        patternContext.fillStyle = "#0000ff"; patternContext.fillRect(0, 4, 4, 4);
+        patternContext.fillStyle = "#ffffff"; patternContext.fillRect(4, 4, 4, 4);
         var repeatCanvas = document.getElementById("pattern-repeat");
         repeatCanvas.getContext("2d").fillStyle = ctx.createPattern(patternSource, "repeat");
         repeatCanvas.getContext("2d").fillRect(0, 0, 64, 32);

@@ -31,6 +31,11 @@
 
 static CwvHost *s_host;
 static HWND s_hwnd;
+/* The software renderer uses a physical-pixel viewport. Capture the actual
+ * client size after ShowWindow so a maximized launch does not stretch the
+ * fixed 960x540 logical surface and enlarge every CSS pixel. */
+static int s_view_w = CWV_WIN_DEFAULT_W;
+static int s_view_h = CWV_WIN_DEFAULT_H;
 static char s_app_dir[512];        /* exe folder, forward slashes */
 static char s_last_url[1024];
 
@@ -327,8 +332,8 @@ static void menu_fill_live(CwvMenuData *d, int frame, float ms)
     d->fps = ms > 0.0f ? 1000.0f / ms : 0.0f;
     d->scroll_offset = cwv_host_scroll_offset(s_host);
     d->zoom = cwv_host_zoom(s_host);
-    d->viewport_w = CWV_WIN_DEFAULT_W;
-    d->viewport_h = CWV_WIN_DEFAULT_H;
+    d->viewport_w = s_view_w;
+    d->viewport_h = s_view_h;
     d->node_count = cwv_host_node_count(s_host);
     d->js_active = cwv_host_js_active(s_host);
     s = cwv_host_js_last_error(s_host);
@@ -411,8 +416,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (rc.right <= 0 || rc.bottom <= 0) return 0;
         if (cwv_menu_ui_mode(&s_menu) != CWV_MENU_CLOSED) {
             if (down) cwv_menu_ui_touch(&s_menu,
-                pt.x * CWV_WIN_DEFAULT_W / rc.right,
-                pt.y * CWV_WIN_DEFAULT_H / rc.bottom, 1);
+                pt.x * s_view_w / rc.right,
+                pt.y * s_view_h / rc.bottom, 1);
             return 0;
         }
         /* cwv_host_pointer_event() treats down=0 as a release/activation,
@@ -422,8 +427,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
          * Only feed movement while a real left-button drag is in progress. */
         if (s_host && down)
             cwv_host_pointer_event(s_host,
-                pt.x * CWV_WIN_DEFAULT_W / rc.right,
-                pt.y * CWV_WIN_DEFAULT_H / rc.bottom, 1);
+                pt.x * s_view_w / rc.right,
+                pt.y * s_view_h / rc.bottom, 1);
         return 0;
     }
     case WM_LBUTTONDOWN: {
@@ -434,14 +439,14 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (rc.right <= 0 || rc.bottom <= 0) return 0;
         if (cwv_menu_ui_mode(&s_menu) != CWV_MENU_CLOSED) {
             cwv_menu_ui_touch(&s_menu,
-                pt.x * CWV_WIN_DEFAULT_W / rc.right,
-                pt.y * CWV_WIN_DEFAULT_H / rc.bottom, 1);
+                pt.x * s_view_w / rc.right,
+                pt.y * s_view_h / rc.bottom, 1);
             return 0;
         }
         if (s_host)
             cwv_host_pointer_event(s_host,
-                pt.x * CWV_WIN_DEFAULT_W / rc.right,
-                pt.y * CWV_WIN_DEFAULT_H / rc.bottom, 1);
+                pt.x * s_view_w / rc.right,
+                pt.y * s_view_h / rc.bottom, 1);
         return 0;
     }
     case WM_LBUTTONUP: {
@@ -452,14 +457,14 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (rc.right <= 0 || rc.bottom <= 0) return 0;
         if (cwv_menu_ui_mode(&s_menu) != CWV_MENU_CLOSED) {
             cwv_menu_ui_touch(&s_menu,
-                pt.x * CWV_WIN_DEFAULT_W / rc.right,
-                pt.y * CWV_WIN_DEFAULT_H / rc.bottom, 0);
+                pt.x * s_view_w / rc.right,
+                pt.y * s_view_h / rc.bottom, 0);
             return 0;
         }
         if (s_host)
             cwv_host_pointer_event(s_host,
-                pt.x * CWV_WIN_DEFAULT_W / rc.right,
-                pt.y * CWV_WIN_DEFAULT_H / rc.bottom, 0);
+                pt.x * s_view_w / rc.right,
+                pt.y * s_view_h / rc.bottom, 0);
         return 0;
     }
     case WM_RBUTTONUP:
@@ -588,8 +593,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 s_host && s_menu.settings.css_cursors) {
                 CwvCursorInfo info;
                 if (cwv_host_cursor_at(s_host,
-                        pt.x * CWV_WIN_DEFAULT_W / (rc.right ? rc.right : 1),
-                        pt.y * CWV_WIN_DEFAULT_H / (rc.bottom ? rc.bottom : 1),
+                        pt.x * s_view_w / (rc.right ? rc.right : 1),
+                        pt.y * s_view_h / (rc.bottom ? rc.bottom : 1),
                         &info)) {
                     switch (info.style) {
                     case CWV_CSTYLE_POINTER:
@@ -718,8 +723,6 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     win_runtime_log("--- CWebView for Windows boot ---");
     win_runtime_log("app root: %s", s_app_dir[0] ? s_app_dir : "(none)");
 
-    cwv_win_frame_size(CWV_WIN_DEFAULT_W, CWV_WIN_DEFAULT_H);
-
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
@@ -741,8 +744,18 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     }
     ShowWindow(s_hwnd, show);
     UpdateWindow(s_hwnd);
+    {
+        RECT client;
+        if (GetClientRect(s_hwnd, &client) &&
+            client.right > 0 && client.bottom > 0) {
+            s_view_w = client.right;
+            s_view_h = client.bottom;
+        }
+    }
+    cwv_win_frame_size(s_view_w, s_view_h);
+    win_runtime_log("physical client viewport: %dx%d", s_view_w, s_view_h);
 
-    s_host = cwv_host_create(CWV_WIN_DEFAULT_W, CWV_WIN_DEFAULT_H);
+    s_host = cwv_host_create(s_view_w, s_view_h);
     if (!s_host) {
         win_runtime_log("cwv_host_create failed");
         return 1;
@@ -776,7 +789,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
                                    menu_load_script, menu_files_list, &s_menu};
         s_menu_font = cwv_pgf_load_default();
         cwv_menu_ui_init(&s_menu, &paint, &ops, s_host,
-                         CWV_WIN_DEFAULT_W, CWV_WIN_DEFAULT_H);
+                         s_view_w, s_view_h);
         _snprintf(script, sizeof(script), "%s/cwmenu/default.cwm", s_app_dir);
         rc = vita_native_menu_templates_load(script);
         if (rc != 0)
