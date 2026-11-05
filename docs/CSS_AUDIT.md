@@ -16,11 +16,11 @@ matcher. Supported forms include:
   `:nth-of-type(an+b)`, and `:nth-last-of-type(an+b)`.
 - `:root`, `:empty`, `:disabled`, `:enabled`, `:checked` (currently maps
   to the renderer's selected-option state), `:link`, and `:any-link`.
-- Compound and comma-separated compound alternatives in `:not()`, `:is()`,
-  and `:where()`; combinators inside these function arguments are not supported.
-- Attribute subset: `[id]`, `[class]`, `[disabled]`, exact ID/class
-  values, class token matching (`[class~=value]`), and prefix/suffix/substring
-  operators for ID and class values.
+- Compound and comma-separated selector-list alternatives in `:not()`, `:is()`,
+  and `:where()`, including descendant and child combinators within arguments.
+- Attribute selectors on retained attributes: presence, exact, whitespace-token,
+  language-prefix, prefix, suffix, and substring operators. ID and class use
+  their dedicated node fields; `disabled` has a dedicated state check.
 - `:active` remains the VCM press-state pseudo-class.
 
 Selectors are bounded to 16 compounds and 256 characters per stored rule.
@@ -77,3 +77,44 @@ Flexbox, CSS Grid, sticky scroll positioning, gradients, multiple background lay
 ## Attribute selector storage
 
 Rendered generic HTML elements and dedicated full-parse nodes for `input` and `img` retain up to 12 attributes (24-character names and 64-character values each). The selector matcher supports presence, exact, whitespace-token, language-prefix, prefix, suffix, and substring operators. This is intentionally bounded for console memory use; attributes beyond the storage cap may not participate in attribute matching. `html` and `body` currently act as style/layout context nodes rather than entries in the rendered node collection, so they are not queryable through this renderer snapshot. SVG full-parse shapes retain their attributes for node-level inspection, but SVG CSS rule matching remains a separate limitation. Shadow DOM and custom-element shadow trees are not implemented by this attribute snapshot.
+
+
+## Selector correctness and performance audit (2026-11-05)
+
+- Fixed reverse structural indexing: `:last-child`, `:nth-last-child()`, and
+  `:nth-last-of-type()` now scan the complete sibling run after parsing, rather
+  than counting only siblings before the candidate. Regression coverage checks
+  the second-to-last child and second-to-last element of its type.
+- The selector engine remains intentionally bounded by `VW_MAX_NODES` (512),
+  `VW_MAX_RULES` (256), 512-byte working selector buffers, and 16 selector
+  compounds. Those caps bound worst-case work but do not make every selector
+  operation constant-time.
+- Rule application currently tests rules against nodes during parse, then runs
+  a second node-by-rule pass for deferred selectors. The dominant avoidable
+  cost for large stylesheets is repeated selector tokenization and matching;
+  `:has()` additionally walks descendant/sibling ranges for each candidate.
+  Structural pseudo-classes repeatedly recover parent/sibling relationships
+  from the flattened node array, so deep or wide trees cost more.
+- A host `-O2 -pg` profile of the existing JavaScript integration fixture was
+  too short to accumulate a 0.01-second sample. It recorded 1,336 calls to
+  `css_sibling_index`, 1,189 to `css_compound_matches`, and 771 to
+  `selector_matches_node`; these are call counts for that small fixture, not
+  timing claims or a representative page benchmark. A meaningful performance
+  comparison still needs a larger repeatable HTML/CSS workload and target-device
+  measurements, especially on Vita and Wii.
+- Memory is a more immediate console concern: on the host compiler,
+  `sizeof(CwvNode)` is 9,824 bytes and `sizeof(CwvRenderer)` is 5,693,656 bytes.
+  The 12-entry attribute snapshot contributes 1,056 bytes per node (about
+  540 KiB across the 512-node array). This is a fixed worst-case allocation,
+  not per-page live usage. Consider a compact attribute arena or smaller
+  bounded records before increasing the node or attribute caps.
+- No speculative selector cache was added: rule/DOM mutation and the parser's
+  stack-local candidate nodes need an explicit invalidation/lifetime design.
+  The safe next optimization is to parse/cache immutable selector metadata at
+  stylesheet ingestion, then invalidate only when stylesheets change.
+
+Audit conclusion: selector correctness is suitable for the current bounded
+renderer subset after the reverse-index fix. This is not a claim of complete
+CSS Selectors Level 4 or browser-equivalent CSS. The current profile is too
+small to justify a timing-based optimization; prioritize compact node storage
+and cached selector parsing when a repeatable device benchmark is available.

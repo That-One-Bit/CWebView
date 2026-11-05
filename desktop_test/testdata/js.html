@@ -38,6 +38,8 @@ var direct = document.querySelectorAll("#selroot > div.child");
 var nested = document.querySelectorAll(".wrap .deep");
 var second = document.querySelectorAll("#selroot > div.child:nth-child(2)");
 var last = document.querySelectorAll("#selroot > div.child:nth-last-child(1)");
+var secondLast = document.querySelectorAll("#selroot > div.child:nth-last-child(2)");
+var secondLastType = document.querySelectorAll("#selroot > div:nth-last-of-type(2)");
 var adjacent = document.querySelectorAll("#selroot > div.child + div.child");
 var general = document.querySelectorAll("#selroot > div.child ~ div.child");
 var byIdAttr = document.querySelectorAll('[id="selroot"]');
@@ -64,6 +66,7 @@ var complexNot = document.querySelectorAll("#selroot > div:not(#selroot > div.sk
 var complexIs = document.querySelectorAll(":is(#selroot > div.hot, #otherroot > div.child)");
 var hasDescendant = document.querySelectorAll("#selroot > div:has(.deep)");
 var hasDirect = document.querySelectorAll("#selroot > div:has(> div.deep)");
+console.log("reverse structural counts " + secondLast.length + "/" + secondLastType.length);
 console.log("complex selector counts " + complexNot.length + "/" + complexIs.length + "/" + hasDescendant.length + "/" + hasDirect.length);
 console.log("special attribute counts " + inputAttr.length);
 console.log("selector counts " + direct.length + "/" + nested.length + "/" + second.length + "/" + last.length + "/" + adjacent.length + "/" + general.length + "/" + byIdAttr.length + "/" + byClassAttr.length + "/" + byDataAttr.length + "/" + byPrefixAttr.length + "/" + byContainsAttr.length + "/" + byPresenceAttr.length + "/" + wrongParentNth.length + "/" + nthType.length + "/" + firstChild.length + "/" + isHot.length + "/" + whereSkip.length + "/" + notEither.length + "/" + (elementMatches ? 1 : 0) + "/" + (elementClosest ? 1 : 0) + "/" + disabled.length + "/" + enabled.length + "/" + empty.length + "/" + links.length);

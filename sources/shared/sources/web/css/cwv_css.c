@@ -1256,7 +1256,9 @@ static int css_sibling_index(const CwvRenderer *r, int index,
     int start = parent >= 0 ? parent + 1 : 0;
     int parent_depth = parent >= 0 ? r->nodes[parent].depth : -1;
     const char *tag = candidate->tag;
-    int limit = index < r->node_count ? r->node_count : index + 1;
+    /* Forward positions need only the prefix through the candidate. Reverse
+       positions must inspect every later sibling after the tree is complete. */
+    int limit = (from_end && index < r->node_count) ? r->node_count : index + 1;
     for (i = start; i < limit; ++i) {
         const CwvNode *n = (i == index) ? candidate : &r->nodes[i];
         if (parent >= 0 && i != index && n->depth <= parent_depth) break;
