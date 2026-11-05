@@ -82,6 +82,7 @@
  * the hooks, and the parser calls the wrapper before its definition. */
 static void parse_html_range(CwvRenderer *r, const char *start,
                             const char *end, const CwvNode *parent);
+static void node_capture_attributes(CwvNode *n, const char *q, const char *gt);
 static void tag_parse_html(TagCtx *ctx);
 static void tag_parse_body(TagCtx *ctx);
 static void tag_parse_img(TagCtx *ctx);
@@ -454,6 +455,7 @@ static void tag_parse_svg_shape(TagCtx *ctx) {
 
     int arena_save = r->svg_pts_used;   /* (76) rollback point */
     node_from_parent(r, &n, ctx->tag, ctx->parent);
+    node_capture_attributes(&n, q, gt);
     n.svg_shape  = shape;
     n.svg_pt_off = r->svg_pts_used;
     n.x = r->cursor_x;            /* the <svg> content origin */
@@ -1062,6 +1064,7 @@ static void tag_parse_html(TagCtx *c) {
 
     CwvNode html_node;
     node_from_parent(r, &html_node, "html", c->parent);
+    node_capture_attributes(&html_node, q, gt);
     char html_style[2048], html_id[64] = {0}, html_cls[128] = {0};
     char control_mode[32] = {0}, button_wait[32] = {0};
     if (find_attr(q, gt, "style", html_style, sizeof(html_style)))
@@ -1106,6 +1109,7 @@ static void tag_parse_body(TagCtx *c) {
 
     CwvNode body;
     node_from_parent(r, &body, "body", c->parent);
+    node_capture_attributes(&body, q, gt);
     char style[2048], id[64] = {0}, cls[128] = {0};
     if (find_attr(q, gt, "style", style, sizeof(style))) style_apply(&body, style);
     find_attr(q, gt, "id", id, sizeof(id));
@@ -1166,6 +1170,7 @@ static void tag_parse_img(TagCtx *c) {
     if (r->node_count < VW_MAX_NODES) {
         CwvNode n;
         node_from_parent(r, &n, "img", c->parent);
+        node_capture_attributes(&n, q, gt);
         n.is_image = 1;
         snprintf(n.src, sizeof(n.src), "%s", src);
         char u[1024];
@@ -1354,6 +1359,7 @@ static void tag_parse_input(TagCtx *c) {
     CwvNode n;
     node_from_parent(r, &n, "input", c->parent);
     n.depth = r->parse_depth;
+    node_capture_attributes(&n, q, gt);
     char style[2048], id[64] = {0}, cls[128] = {0}, vcm[24] = {0}, control_modal[96] = {0};
     if (find_attr(q, gt, "style", style, sizeof(style))) style_apply(&n, style);
     find_attr(q, gt, "id", id, sizeof(id));

@@ -13,6 +13,7 @@
 <body>
 <div id="out">before</div>
 <button id="go">Press me</button>
+<input id="attribute-input" type="text" data-control="editor">
 <a id="lnk" href="other.html">a link</a>
 <a id="lnk2" href="second.html">plain link</a>
 <button id="disabled-probe" disabled>Disabled</button>
@@ -58,11 +59,13 @@ var disabled = document.querySelectorAll("button:disabled");
 var enabled = document.querySelectorAll("button:enabled");
 var empty = document.querySelectorAll("#empty-probe:empty");
 var links = document.querySelectorAll("a:any-link");
+var inputAttr = document.querySelectorAll('input[data-control="editor"]');
 var complexNot = document.querySelectorAll("#selroot > div:not(#selroot > div.skip)");
 var complexIs = document.querySelectorAll(":is(#selroot > div.hot, #otherroot > div.child)");
 var hasDescendant = document.querySelectorAll("#selroot > div:has(.deep)");
 var hasDirect = document.querySelectorAll("#selroot > div:has(> div.deep)");
 console.log("complex selector counts " + complexNot.length + "/" + complexIs.length + "/" + hasDescendant.length + "/" + hasDirect.length);
+console.log("special attribute counts " + inputAttr.length);
 console.log("selector counts " + direct.length + "/" + nested.length + "/" + second.length + "/" + last.length + "/" + adjacent.length + "/" + general.length + "/" + byIdAttr.length + "/" + byClassAttr.length + "/" + byDataAttr.length + "/" + byPrefixAttr.length + "/" + byContainsAttr.length + "/" + byPresenceAttr.length + "/" + wrongParentNth.length + "/" + nthType.length + "/" + firstChild.length + "/" + isHot.length + "/" + whereSkip.length + "/" + notEither.length + "/" + (elementMatches ? 1 : 0) + "/" + (elementClosest ? 1 : 0) + "/" + disabled.length + "/" + enabled.length + "/" + empty.length + "/" + links.length);
 document.getElementById("out").hidden = true;
 document.getElementById("out").hidden = false;
