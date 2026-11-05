@@ -73,6 +73,7 @@ int main(void) {
     bad += check(log, "log: timer fired");
     bad += check(log, "log: q count");
     bad += check(log, "log: selector counts 3/1/1/1/2/2/1/1/0/1/1/1/1/1/1/1/1/5/1/2");
+    bad += check(log, "log: complex selector counts 2/2/1/1");
 
     /* node mutations visible in the renderer state */
     CwvRenderer *r = (CwvRenderer *)be.userdata;
