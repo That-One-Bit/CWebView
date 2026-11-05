@@ -76,6 +76,7 @@ int main(void) {
     bad += check(log, "log: complex selector counts 2/2/1/1");
     bad += check(log, "log: reverse structural counts 1/1");
     bad += check(log, "log: special attribute counts 1");
+    bad += check(log, "audio-api=function/function");
 
     /* node mutations visible in the renderer state */
     CwvRenderer *r = (CwvRenderer *)be.userdata;

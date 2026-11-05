@@ -80,3 +80,41 @@ python tools/cwa_pack.py unpack music.cwa restored.wav
 ```
 
 Use `--media ID` and `--codec ID` to override automatic extension mapping.
+
+## Initial runtime playback support
+
+The first browser playback backend accepts **CWA-wrapped PCM WAV** only. The
+`DATA` chunk contains the complete RIFF/WAVE file; the runtime validates CWA,
+then decodes PCM/IEEE-float WAV to interleaved signed 16-bit samples. Raw WAV
+files are not accepted by `Audio()` because CWA is the required shared audio
+asset format.
+
+The initial JavaScript surface is:
+
+```js
+const sound = new Audio("audio/theme.cwa");
+sound.loop = true;
+sound.volume = 0.75; // range 0.0 to 1.0
+sound.play();        // returns true when native playback starts
+sound.pause();
+sound.play();         // resumes when the same source is paused
+sound.stop();
+```
+
+`window.Audio` is also provided. HTML `<audio>` controls/elements are not wired
+up yet; use the JavaScript `Audio` constructor for now. This is an early
+embedded-browser API, not a complete WHATWG HTMLMediaElement implementation: `play()` is synchronous and
+returns a boolean rather than a Promise; currentTime, duration, events,
+multiple simultaneous tracks, source selection, and compressed codecs are
+not implemented yet. The initial implementation has one active playback
+channel shared by all `Audio` objects. Local and remote CWA resources are capped at 32 MiB by
+the playback loader. Vita uses the native SceAudio output port and a worker
+thread; Windows uses WinMM wave output. Wii U currently has a basic SDL queued
+audio path; Wii output is intentionally stubbed until its native audio backend
+is implemented. The initial Vita/Windows implementation is the hardware test
+priority.
+
+A ready-to-copy hardware test page and generated tone are in
+`test_pages/audio/audio_smoke.html` and `test_pages/audio/audio_smoke.cwa`.
+Copy both into the same folder under the app's `web/` directory, open the
+HTML page, and press Play. The page also checks pause/resume and stop.

@@ -225,3 +225,11 @@ int cwv_file_append(const char *path, const void *buf, size_t len) {
 
 /* Platform identity exposed to the limited DOM navigator object. */
 const char *cwv_platform_name(void) { return "PlayStation Vita (test stub)"; }
+
+/* Audio seam stub: tests validate shared decoding without opening hardware. */
+int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate, unsigned channels, int loop, double volume) { (void)samples; (void)frames; (void)rate; (void)channels; (void)loop; (void)volume; return 0; }
+void cwv_audio_platform_pause(void) {}
+void cwv_audio_platform_resume(void) {}
+void cwv_audio_platform_stop(void) {}
+void cwv_audio_platform_set_volume(double volume) { (void)volume; }
+void cwv_audio_platform_shutdown(void) {}

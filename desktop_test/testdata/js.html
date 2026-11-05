@@ -78,6 +78,8 @@ var l = document.getElementById("lnk");
 l.addEventListener("click", function (e) { console.log("link intercepted"); e.preventDefault(); });
 setTimeout(function () { console.log("timer fired"); }, 0);
 console.log("done");
+var audioProbe = new Audio("tone.cwa");
+console.log("audio-api=" + typeof audioProbe.play + "/" + typeof window.Audio);
 </script>
 </body>
 </html>

@@ -20,6 +20,8 @@
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <mmsystem.h>
+#include <stdint.h>
 #include <wincodec.h>   /* WIC: mingw + MSVC both ship this name */
 #include <winhttp.h>
 #include <shellapi.h>
@@ -854,10 +856,81 @@ int cwv_ime_poll(cwv_utf16 *buffer, int buffer_len) {
 /* ------------------------------------------------------------------ */
 /* console services: WinHTTP fetch + ShellExecute                     */
 /* ------------------------------------------------------------------ */
+static HWAVEOUT s_audio_out;
+static WAVEHDR s_audio_header;
+static short *s_audio_copy;
+static int s_audio_prepared;
+
+static void win_audio_release(void) {
+    if (s_audio_out) {
+        waveOutReset(s_audio_out);
+        if (s_audio_prepared) waveOutUnprepareHeader(s_audio_out, &s_audio_header, sizeof(s_audio_header));
+        waveOutClose(s_audio_out);
+        s_audio_out = NULL;
+    }
+    memset(&s_audio_header, 0, sizeof(s_audio_header));
+    s_audio_prepared = 0;
+    free(s_audio_copy);
+    s_audio_copy = NULL;
+}
+
+int cwv_audio_platform_play(const int16_t *samples, size_t frames,
+                            unsigned rate, unsigned channels, int loop, double volume) {
+    WAVEFORMATEX format;
+    size_t count, i;
+    if (!samples || !frames || (channels != 1 && channels != 2) ||
+        rate < 8000 || rate > 192000 || frames > 0x7FFFFFFFu / (channels * 2u)) return -1;
+    win_audio_release();
+    count = frames * channels;
+    s_audio_copy = (short *)malloc(count * sizeof(short));
+    if (!s_audio_copy) return -1;
+    for (i = 0; i < count; ++i) s_audio_copy[i] = (short)samples[i];
+    memset(&format, 0, sizeof(format));
+    format.wFormatTag = WAVE_FORMAT_PCM;
+    format.nChannels = (WORD)channels;
+    format.nSamplesPerSec = rate;
+    format.wBitsPerSample = 16;
+    format.nBlockAlign = (WORD)(channels * 2);
+    format.nAvgBytesPerSec = rate * format.nBlockAlign;
+    if (waveOutOpen(&s_audio_out, WAVE_MAPPER, &format, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
+        win_audio_release(); return -1;
+    }
+    memset(&s_audio_header, 0, sizeof(s_audio_header));
+    s_audio_header.lpData = (LPSTR)s_audio_copy;
+    s_audio_header.dwBufferLength = (DWORD)(count * sizeof(short));
+    if (loop) {
+        s_audio_header.dwFlags = WHDR_BEGINLOOP | WHDR_ENDLOOP;
+        s_audio_header.dwLoops = 0xFFFFFFFFu;
+    }
+    if (waveOutPrepareHeader(s_audio_out, &s_audio_header, sizeof(s_audio_header)) != MMSYSERR_NOERROR) {
+        win_audio_release(); return -1;
+    }
+    s_audio_prepared = 1;
+    waveOutSetVolume(s_audio_out, (DWORD)(volume * 65535.0) |
+                     ((DWORD)(volume * 65535.0) << 16));
+    if (waveOutWrite(s_audio_out, &s_audio_header, sizeof(s_audio_header)) != MMSYSERR_NOERROR) {
+        win_audio_release(); return -1;
+    }
+    return 0;
+}
+void cwv_audio_platform_pause(void) { if (s_audio_out) waveOutPause(s_audio_out); }
+void cwv_audio_platform_resume(void) { if (s_audio_out) waveOutRestart(s_audio_out); }
+void cwv_audio_platform_stop(void) { win_audio_release(); }
+void cwv_audio_platform_set_volume(double volume) {
+    DWORD v;
+    if (!s_audio_out) return;
+    if (volume < 0.0) volume = 0.0;
+    if (volume > 1.0) volume = 1.0;
+    v = (DWORD)(volume * 65535.0);
+    waveOutSetVolume(s_audio_out, v | (v << 16));
+}
+void cwv_audio_platform_shutdown(void) { win_audio_release(); }
+
 void cwv_console_init(void) {
     (void)wic_factory();             /* CoInitialize + WIC factory up front */
 }
 void cwv_console_shutdown(void) {
+    cwv_audio_platform_shutdown();
     if (s_wic) { s_wic->lpVtbl->Release(s_wic); s_wic = NULL; }
     if (s_com_inited) {
         CoUninitialize();

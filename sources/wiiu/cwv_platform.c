@@ -939,7 +939,32 @@ void cwv_draw_texture_part_scale(void *tex, float x, float y,
 /* ---- console services ------------------------------------------------- */
 /* SDL_Init happens in the Wii U app loop; nothing extra is needed here. */
 void cwv_console_init(void) {}
-void cwv_console_shutdown(void) {}
+static SDL_AudioDeviceID s_cwv_audio_device;
+static unsigned char *s_cwv_audio_copy;
+static Uint32 s_cwv_audio_bytes;
+int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate, unsigned channels, int loop, double volume) {
+    SDL_AudioSpec want; size_t count, i;
+    (void)loop;
+    if (!samples || !frames || (channels != 1 && channels != 2) || frames > 0x7FFFFFFFu / channels) return -1;
+    cwv_audio_platform_stop();
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return -1;
+    SDL_zero(want); want.freq = (int)rate; want.format = AUDIO_S16SYS; want.channels = (Uint8)channels; want.samples = 1024;
+    s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
+    if (!s_cwv_audio_device) return -1;
+    count = frames * channels; s_cwv_audio_bytes = (Uint32)(count * sizeof(int16_t));
+    s_cwv_audio_copy = (unsigned char *)malloc(s_cwv_audio_bytes);
+    if (!s_cwv_audio_copy) { cwv_audio_platform_stop(); return -1; }
+    for (i = 0; i < count; ++i) { double v = samples[i] * volume; if (v < -32768) v = -32768; if (v > 32767) v = 32767; ((int16_t *)s_cwv_audio_copy)[i] = (int16_t)v; }
+    if (SDL_QueueAudio(s_cwv_audio_device, s_cwv_audio_copy, s_cwv_audio_bytes) != 0) { cwv_audio_platform_stop(); return -1; }
+    SDL_PauseAudioDevice(s_cwv_audio_device, 0); return 0;
+}
+void cwv_audio_platform_pause(void) { if (s_cwv_audio_device) SDL_PauseAudioDevice(s_cwv_audio_device, 1); }
+void cwv_audio_platform_resume(void) { if (s_cwv_audio_device) SDL_PauseAudioDevice(s_cwv_audio_device, 0); }
+void cwv_audio_platform_stop(void) { if (s_cwv_audio_device) { SDL_ClearQueuedAudio(s_cwv_audio_device); SDL_CloseAudioDevice(s_cwv_audio_device); s_cwv_audio_device = 0; } free(s_cwv_audio_copy); s_cwv_audio_copy = NULL; s_cwv_audio_bytes = 0; }
+void cwv_audio_platform_set_volume(double volume) { (void)volume; }
+void cwv_audio_platform_shutdown(void) { cwv_audio_platform_stop(); }
+
+void cwv_console_shutdown(void) { cwv_audio_platform_shutdown(); }
 int cwv_console_open_browser(const char *url) { (void)url; return -1; }  /* TODO: Wii U has no external browser hand-off */
 /* Remote @font-face fonts get cached here before cwv_font_load_file
  * (SDL_ttf only opens real files) - same SD-card app directory the

@@ -21,6 +21,7 @@ extern "C" {
 #endif
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* UTF-16 code unit, as used by the on-screen keyboard buffers. */
 typedef unsigned short cwv_utf16;
@@ -158,6 +159,18 @@ int cwv_ime_poll(cwv_utf16 *buffer, int buffer_len);
  */
 void cwv_console_init(void);
 void cwv_console_shutdown(void);
+
+/* ---- audio output --------------------------------------------------- */
+/* Asynchronous output of interleaved signed 16-bit PCM. The shared audio
+ * manager owns the sample buffer until stop/shutdown. Return 0 on success. */
+int  cwv_audio_platform_play(const int16_t *samples, size_t frames,
+                             unsigned sample_rate, unsigned channels,
+                             int loop, double volume);
+void cwv_audio_platform_pause(void);
+void cwv_audio_platform_resume(void);
+void cwv_audio_platform_stop(void);
+void cwv_audio_platform_set_volume(double volume);
+void cwv_audio_platform_shutdown(void);
 int  cwv_console_open_browser(const char *url);
 int  cwv_console_fetch(const char *url, char *body, size_t cap);
 /* Byte-exact blocking http(s) GET for remote resources (images,

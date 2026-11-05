@@ -595,6 +595,44 @@ int load_resource(CwvRenderer *r, const char *url,
     return -12;
 }
 
+/* Audio has its own binary resource cap: page/script text uses the much
+ * smaller HTML loader, while a CWA file commonly exceeds that size. */
+#define CWV_MAX_AUDIO_RESOURCE_BYTES (32u * 1024u * 1024u)
+int load_audio_resource(CwvRenderer *r, const char *url,
+                        unsigned char **data, size_t *size) {
+    char path[1024];
+    long file_size;
+    int fd, got;
+    (void)r;
+    if (!url || !data || !size) return -1;
+    *data = NULL; *size = 0;
+    if (app_url_to_path(url, path, sizeof(path)) == 0) {
+        file_size = cwv_file_size(path);
+        if (file_size <= 0 || (unsigned long)file_size > CWV_MAX_AUDIO_RESOURCE_BYTES)
+            return -2;
+        fd = cwv_file_open_read(path);
+        if (fd < 0) return -3;
+        *data = (unsigned char *)malloc((size_t)file_size);
+        if (!*data) { cwv_file_close(fd); return -4; }
+        got = cwv_file_read(fd, *data, (int)file_size);
+        cwv_file_close(fd);
+        if (got != file_size) { free(*data); *data = NULL; return -5; }
+        *size = (size_t)got;
+        return 0;
+    }
+    if (is_url(url)) {
+        unsigned char *buf = (unsigned char *)malloc(CWV_MAX_AUDIO_RESOURCE_BYTES + 1u);
+        size_t received = 0;
+        if (!buf) return -4;
+        if (cwv_console_fetch_bin(url, buf, CWV_MAX_AUDIO_RESOURCE_BYTES, &received) < 0 || !received) {
+            free(buf); return -6;
+        }
+        *data = buf; *size = received;
+        return 0;
+    }
+    return -7;
+}
+
 /* Load an image from any supported URL; format is picked by extension.
  * Returns NULL when the image cannot be loaded (the node keeps default size). */
 /* Say WHY an image fell back to its alt-text placeholder, in the page

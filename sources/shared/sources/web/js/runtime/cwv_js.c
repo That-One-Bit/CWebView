@@ -85,6 +85,7 @@
 #include "core/cwv_renderer.h"
 #include "core/cwv_font8x8.h"
 #include "core/cwv_platform.h"
+#include "core/cwv_audio.h"
 #include "web/js/runtime/duktape/duktape.h"
 
 /* URL resolution lives in cwv_backend.c; scripts hand us relative refs
@@ -2791,6 +2792,68 @@ static void js_register(duk_context *ctx, const JsFn *table, size_t count) {
     }
 }
 
+/* --------------------------------------------------------------------------
+ * Audio() - one shared native playback channel, fed exclusively by CWA.
+ * The first implementation supports CWA-wrapped PCM WAV on native ports.
+ * ------------------------------------------------------------------------ */
+static duk_ret_t js_audio_ctor(duk_context *ctx) {
+    const char *src = duk_get_string_default(ctx, 0, "");
+    duk_push_this(ctx);
+    duk_push_string(ctx, src);
+    duk_put_prop_string(ctx, -2, "src");
+    duk_push_boolean(ctx, 0);
+    duk_put_prop_string(ctx, -2, "loop");
+    duk_push_number(ctx, 1.0);
+    duk_put_prop_string(ctx, -2, "volume");
+    duk_pop(ctx);
+    return 0;
+}
+
+static duk_ret_t js_audio_play(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    const char *src;
+    char resolved[1024];
+    int loop, rc;
+    double volume;
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, "src");
+    src = duk_get_string(ctx, -1);
+    if (!src || !*src) {
+        duk_pop_2(ctx);
+        duk_push_boolean(ctx, 0);
+        return 1;
+    }
+    duk_get_prop_string(ctx, -2, "loop");
+    loop = duk_to_boolean(ctx, -1);
+    duk_get_prop_string(ctx, -3, "volume");
+    volume = duk_get_number_default(ctx, -1, 1.0);
+    if (volume < 0.0) volume = 0.0;
+    if (volume > 1.0) volume = 1.0;
+    resolve_url(r ? r->base_url : "", src, resolved, sizeof(resolved));
+    rc = r ? cwv_audio_play_url(r, resolved, loop, volume) : -1;
+    if (rc != 0 && r) {
+        char message[192];
+        snprintf(message, sizeof(message), "Audio.play() failed (audio error %d): %.120s", rc, resolved);
+        js_console_add_line(r, "error", message);
+    }
+    duk_pop_n(ctx, 4);
+    duk_push_boolean(ctx, rc == 0);
+    return 1;
+}
+
+static duk_ret_t js_audio_pause(duk_context *ctx) {
+    (void)ctx; cwv_audio_pause(); return 0;
+}
+static duk_ret_t js_audio_stop(duk_context *ctx) {
+    (void)ctx; cwv_audio_stop(); return 0;
+}
+static duk_ret_t js_audio_can_play_type(duk_context *ctx) {
+    const char *type = duk_get_string_default(ctx, 0, "");
+    if (strstr(type, "cwa") || strstr(type, "wav")) duk_push_string(ctx, "maybe");
+    else duk_push_string(ctx, "");
+    return 1;
+}
+
 /* Build the whole JS API on a fresh context. */
 static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     size_t n;
@@ -2800,6 +2863,20 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     js_register(ctx, JS_CONSOLE_METHODS,
                 sizeof(JS_CONSOLE_METHODS) / sizeof(JS_CONSOLE_METHODS[0]));
     duk_put_global_string(ctx, "console");
+
+    /* Audio constructor and its shared playback methods. */
+    duk_push_c_function(ctx, js_audio_ctor, 1);
+    duk_push_object(ctx);
+    duk_push_c_function(ctx, js_audio_play, 0);
+    duk_put_prop_string(ctx, -2, "play");
+    duk_push_c_function(ctx, js_audio_pause, 0);
+    duk_put_prop_string(ctx, -2, "pause");
+    duk_push_c_function(ctx, js_audio_stop, 0);
+    duk_put_prop_string(ctx, -2, "stop");
+    duk_push_c_function(ctx, js_audio_can_play_type, 1);
+    duk_put_prop_string(ctx, -2, "canPlayType");
+    duk_put_prop_string(ctx, -2, "prototype");
+    duk_put_global_string(ctx, "Audio");
 
     /* fetch(url, callback) - network for scripts, fails gracefully */
     duk_push_c_function(ctx, js_fetch, 2);
@@ -2839,6 +2916,8 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_prop_string(ctx, -2, "innerWidth");
     duk_push_number(ctx, (double)r->height);
     duk_put_prop_string(ctx, -2, "innerHeight");
+    duk_get_global_string(ctx, "Audio");
+    duk_put_prop_string(ctx, -2, "Audio");
     duk_put_global_string(ctx, "window");      /* window = { innerWidth, ... */
 
     /* Small navigator identity surface used by shared launch pages. This is

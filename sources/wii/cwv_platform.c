@@ -471,6 +471,15 @@ int cwv_ime_poll(cwv_utf16 *buffer, int buffer_len) {
 /* ---- console services ------------------------------------------------- */
 /* GRRLIB_Init/video setup happens in the Wii app loop; nothing extra. */
 void cwv_console_init(void) {}
+int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate, unsigned channels, int loop, double volume) {
+    (void)samples; (void)frames; (void)rate; (void)channels; (void)loop; (void)volume; return -1;
+}
+void cwv_audio_platform_pause(void) {}
+void cwv_audio_platform_resume(void) {}
+void cwv_audio_platform_stop(void) {}
+void cwv_audio_platform_set_volume(double volume) { (void)volume; }
+void cwv_audio_platform_shutdown(void) {}
+
 void cwv_console_shutdown(void) {}
 int cwv_console_open_browser(const char *url) { (void)url; return -1; }  /* TODO: Wii has no external browser hand-off */
 /* cwv_console_fetch / cwv_console_fetch_bin live in cwv_fetch_net.c

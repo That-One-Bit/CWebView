@@ -208,6 +208,7 @@ sources/shared/sources/core/cwv_mime.c \
 sources/shared/sources/core/cwv_cwi.c \
 sources/shared/sources/core/cwv_cwa.c \
 sources/shared/sources/core/cwv_wav.c \
+sources/shared/sources/core/cwv_audio.c \
 sources/shared/sources/web/css/cwv_css.c \
 sources/shared/sources/web/html/cwv_html.c \
 sources/shared/sources/web/js/runtime/cwv_js.c \
@@ -234,7 +235,7 @@ sources/shared/sources/web/js/runtime/duktape/duktape.c"
 
 WIN_SOURCES="sources/win/cwv_platform.c sources/win/main.c"
 
-LIBS="-lgdi32 -luser32 -lshell32 -lole32 -lwindowscodecs -lwinhttp -lshlwapi"
+LIBS="-lgdi32 -luser32 -lshell32 -lole32 -lwindowscodecs -lwinhttp -lshlwapi -lwinmm"
 
 progress() {
     local col="$C_BLU"

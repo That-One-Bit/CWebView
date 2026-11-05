@@ -4,9 +4,12 @@
 #ifndef STUB_SDL2_SDL_H
 #define STUB_SDL2_SDL_H
 #include <stdint.h>
+#include <string.h>
 
 #define SDL_INIT_VIDEO 1
 #define SDL_INIT_JOYSTICK 2
+#define SDL_INIT_AUDIO 0x10
+#define AUDIO_S16SYS 0x8010
 #define SDL_WINDOWPOS_UNDEFINED 0
 #define SDL_RENDERER_ACCELERATED 0x1
 #define SDL_RENDERER_PRESENTVSYNC 0x2
@@ -23,6 +26,10 @@ typedef struct SDL_Window SDL_Window;
 typedef struct SDL_Renderer SDL_Renderer;
 typedef struct SDL_Joystick SDL_Joystick;
 typedef struct SDL_Texture SDL_Texture;
+typedef uint32_t Uint32;
+typedef uint8_t Uint8;
+typedef uint32_t SDL_AudioDeviceID;
+typedef struct SDL_AudioSpec { int freq; uint16_t format; uint8_t channels; uint16_t samples; void *callback; void *userdata; } SDL_AudioSpec;
 struct SDL_RWops { int (*close)(struct SDL_RWops *ctx); };
 typedef struct SDL_RWops SDL_RWops;
 typedef struct { uint8_t r, g, b, a; } SDL_Color;
@@ -105,6 +112,12 @@ int SDL_RenderDrawLineF(SDL_Renderer *r, float x1, float y1, float x2, float y2)
 void SDL_RenderPresent(SDL_Renderer *r);
 int SDL_NumJoysticks(void);
 int SDL_InitSubSystem(int flags);
+#define SDL_zero(x) memset(&(x), 0, sizeof(x))
+SDL_AudioDeviceID SDL_OpenAudioDevice(const char*, int, const SDL_AudioSpec*, SDL_AudioSpec*, int);
+int SDL_QueueAudio(SDL_AudioDeviceID, const void*, Uint32);
+void SDL_PauseAudioDevice(SDL_AudioDeviceID, int);
+void SDL_ClearQueuedAudio(SDL_AudioDeviceID);
+void SDL_CloseAudioDevice(SDL_AudioDeviceID);
 short SDL_JoystickGetAxis(SDL_Joystick *j, int axis);
 SDL_Joystick *SDL_JoystickOpen(int idx);
 void SDL_JoystickClose(SDL_Joystick *j);

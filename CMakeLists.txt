@@ -158,6 +158,7 @@ add_executable(${VITA_TARGET}
   sources/shared/sources/core/cwv_cwi.c     # CWI container codec (bug 83: missing here broke the Vita link)
   sources/shared/sources/core/cwv_cwa.c     # shared CWA audio container parser
   sources/shared/sources/core/cwv_wav.c     # shared PCM WAVE decoder
+  sources/shared/sources/core/cwv_audio.c  # CWA resource + browser playback manager
   sources/shared/sources/web/js/runtime/duktape/duktape.c        # vendored Duktape 2.7.0 JS engine (MIT)
   # ESM (ES2015+ -> ES5.1 transformer + library prelude): the shared
   # built-in provider every port uses, linked straight into the app
@@ -268,6 +269,7 @@ set(VITA_PORT_LIBS
 target_link_libraries(${VITA_TARGET}
   -Wl,--start-group
   vita2d
+  SceAudio_stub
   ${VITA_SCROLL_STUB}
   ${VITA_SYSTEM_LIBS}
   ${VITA_PORT_LIBS}

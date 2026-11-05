@@ -8,6 +8,8 @@
  * shared engine links and runs unmodified.
  */
 #include <psp2/io/fcntl.h>
+#include <psp2/audioout.h>
+#include <psp2/kernel/threadmgr.h>
 #include <psp2/io/stat.h>
 #include <psp2/ime_dialog.h>
 #include <string.h>
@@ -252,6 +254,93 @@ int cwv_ime_poll(cwv_utf16 *buffer, int buffer_len) {
 #  define CWV_HAVE_SCE_HTTP 1
 #endif
 
+static int s_audio_port = -1;
+static SceUID s_audio_thread = -1;
+static int s_audio_stop_requested;
+static int s_audio_paused;
+static int16_t *s_audio_samples;
+static size_t s_audio_frames;
+static unsigned s_audio_channels;
+static int s_audio_loop;
+static int s_audio_chunk_frames = 1024;
+
+static int vita_audio_thread(SceSize args, void *argp) {
+    size_t cursor = 0;
+    int16_t chunk[2048];
+    (void)args; (void)argp;
+    while (!s_audio_stop_requested) {
+        size_t remain, take, sample_count;
+        if (s_audio_paused) { sceKernelDelayThread(5000); continue; }
+        if (cursor >= s_audio_frames) {
+            if (!s_audio_loop) break;
+            cursor = 0;
+        }
+        remain = s_audio_frames - cursor;
+        take = remain < (size_t)s_audio_chunk_frames ? remain : (size_t)s_audio_chunk_frames;
+        sample_count = take * s_audio_channels;
+        memcpy(chunk, s_audio_samples + cursor * s_audio_channels,
+               sample_count * sizeof(int16_t));
+        if (take < (size_t)s_audio_chunk_frames)
+            memset(chunk + sample_count, 0,
+                   ((size_t)s_audio_chunk_frames * s_audio_channels - sample_count) * sizeof(int16_t));
+        if (s_audio_port < 0 || sceAudioOutOutput(s_audio_port, chunk) < 0) break;
+        cursor += take;
+    }
+    return 0;
+}
+
+static void vita_audio_stop_internal(void) {
+    if (s_audio_thread >= 0) {
+        s_audio_stop_requested = 1;
+        sceKernelWaitThreadEnd(s_audio_thread, NULL, NULL);
+        sceKernelDeleteThread(s_audio_thread);
+        s_audio_thread = -1;
+    }
+    if (s_audio_port >= 0) { sceAudioOutReleasePort(s_audio_port); s_audio_port = -1; }
+    free(s_audio_samples); s_audio_samples = NULL;
+    s_audio_frames = 0;
+}
+
+int cwv_audio_platform_play(const int16_t *samples, size_t frames,
+                            unsigned rate, unsigned channels, int loop, double volume) {
+    size_t count, i;
+    int mode;
+    if (!samples || !frames || (channels != 1 && channels != 2) ||
+        (rate != 8000 && rate != 11025 && rate != 12000 && rate != 16000 &&
+         rate != 22050 && rate != 24000 && rate != 32000 && rate != 44100 && rate != 48000) ||
+        frames > ((size_t)-1) / channels) return -1;
+    vita_audio_stop_internal();
+    count = frames * channels;
+    s_audio_samples = (int16_t *)malloc(count * sizeof(int16_t));
+    if (!s_audio_samples) return -1;
+    for (i = 0; i < count; ++i) s_audio_samples[i] = samples[i];
+    mode = channels == 1 ? SCE_AUDIO_OUT_MODE_MONO : SCE_AUDIO_OUT_MODE_STEREO;
+    s_audio_port = sceAudioOutOpenPort(SCE_AUDIO_OUT_PORT_TYPE_BGM,
+                                       s_audio_chunk_frames, (int)rate, mode);
+    if (s_audio_port < 0) { vita_audio_stop_internal(); return -1; }
+    cwv_audio_platform_set_volume(volume);
+    s_audio_frames = frames; s_audio_channels = channels;
+    s_audio_loop = loop != 0; s_audio_stop_requested = 0; s_audio_paused = 0;
+    s_audio_thread = sceKernelCreateThread("cwv_audio", vita_audio_thread,
+                                            0x10000100, 0x10000, 0, 0, NULL);
+    if (s_audio_thread < 0 || sceKernelStartThread(s_audio_thread, 0, NULL) < 0) {
+        vita_audio_stop_internal(); return -1;
+    }
+    return 0;
+}
+void cwv_audio_platform_pause(void) { s_audio_paused = 1; }
+void cwv_audio_platform_resume(void) { s_audio_paused = 0; }
+void cwv_audio_platform_stop(void) { vita_audio_stop_internal(); }
+void cwv_audio_platform_set_volume(double volume) {
+    int values[2];
+    if (volume < 0.0) volume = 0.0;
+    if (volume > 1.0) volume = 1.0;
+    if (s_audio_port < 0) return;
+    values[0] = values[1] = (int)(volume * SCE_AUDIO_OUT_MAX_VOL);
+    sceAudioOutSetVolume(s_audio_port, SCE_AUDIO_VOLUME_FLAG_L_CH | SCE_AUDIO_VOLUME_FLAG_R_CH, values);
+}
+void cwv_audio_platform_shutdown(void) { vita_audio_stop_internal(); }
+
 static int s_ime_module = 0;
 static int s_http_module = 0;
 static int s_apputil_module = 0;
@@ -277,6 +366,7 @@ void cwv_console_init(void) {
 }
 
 void cwv_console_shutdown(void) {
+    cwv_audio_platform_shutdown();
     if (s_apputil_initialized) { sceAppUtilShutdown(); s_apputil_initialized = 0; }
     if (s_ime_module) { sceSysmoduleUnloadModule(SCE_SYSMODULE_IME); s_ime_module = 0; }
     curl_global_cleanup();
