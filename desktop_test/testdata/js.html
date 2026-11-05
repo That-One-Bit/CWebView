@@ -8,6 +8,7 @@
 #empty-probe:empty { background: #765432; }
 #disabled-probe:disabled { background: #654321; }
 #enabled-probe:enabled { background: #345678; }
+#selroot > div[data-kind="target"] { border: 3px solid #fedcba; }
 </style></head>
 <body>
 <div id="out">before</div>
@@ -20,7 +21,7 @@
 <div id="box">stale</div>
 <div id="selroot" class="wrap">
   <div class="child">first</div>
-  <div class="child hot">second</div>
+  <div class="child hot" data-kind="target" aria-label="featured card" data-state="open">second</div>
   <div class="child skip"><div class="deep">nested</div></div>
 </div>
 <div id="otherroot"><div class="child">other</div></div>
@@ -40,6 +41,10 @@ var adjacent = document.querySelectorAll("#selroot > div.child + div.child");
 var general = document.querySelectorAll("#selroot > div.child ~ div.child");
 var byIdAttr = document.querySelectorAll('[id="selroot"]');
 var byClassAttr = document.querySelectorAll('[class~="hot"]');
+var byDataAttr = document.querySelectorAll('[data-kind="target"]');
+var byPrefixAttr = document.querySelectorAll('[aria-label^="featured"]');
+var byContainsAttr = document.querySelectorAll('[data-state*="pen"]');
+var byPresenceAttr = document.querySelectorAll('[aria-label]');
 var wrongParentNth = document.querySelectorAll("#otherroot > div.child:nth-child(2)");
 var secondElement = document.querySelector("#selroot > div.child.hot");
 var elementMatches = secondElement.matches("#selroot > div.child.hot");
@@ -58,7 +63,7 @@ var complexIs = document.querySelectorAll(":is(#selroot > div.hot, #otherroot > 
 var hasDescendant = document.querySelectorAll("#selroot > div:has(.deep)");
 var hasDirect = document.querySelectorAll("#selroot > div:has(> div.deep)");
 console.log("complex selector counts " + complexNot.length + "/" + complexIs.length + "/" + hasDescendant.length + "/" + hasDirect.length);
-console.log("selector counts " + direct.length + "/" + nested.length + "/" + second.length + "/" + last.length + "/" + adjacent.length + "/" + general.length + "/" + byIdAttr.length + "/" + byClassAttr.length + "/" + wrongParentNth.length + "/" + nthType.length + "/" + firstChild.length + "/" + isHot.length + "/" + whereSkip.length + "/" + notEither.length + "/" + (elementMatches ? 1 : 0) + "/" + (elementClosest ? 1 : 0) + "/" + disabled.length + "/" + enabled.length + "/" + empty.length + "/" + links.length);
+console.log("selector counts " + direct.length + "/" + nested.length + "/" + second.length + "/" + last.length + "/" + adjacent.length + "/" + general.length + "/" + byIdAttr.length + "/" + byClassAttr.length + "/" + byDataAttr.length + "/" + byPrefixAttr.length + "/" + byContainsAttr.length + "/" + byPresenceAttr.length + "/" + wrongParentNth.length + "/" + nthType.length + "/" + firstChild.length + "/" + isHot.length + "/" + whereSkip.length + "/" + notEither.length + "/" + (elementMatches ? 1 : 0) + "/" + (elementClosest ? 1 : 0) + "/" + disabled.length + "/" + enabled.length + "/" + empty.length + "/" + links.length);
 document.getElementById("out").hidden = true;
 document.getElementById("out").hidden = false;
 var b = document.getElementById("go");

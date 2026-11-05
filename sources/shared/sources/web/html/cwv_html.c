@@ -2121,6 +2121,39 @@ static void layout_inline(CwvRenderer *r, CwvNode *n, int child_start,
 
 /* ---- the main recursive parser ----------------------------------------- */
 
+static void node_capture_attributes(CwvNode *n, const char *q, const char *gt) {
+    const char *p = q;
+    if (!n || !q || !gt) return;
+    while (p < gt && n->attribute_count < 12) {
+        char name[24], value[64]; size_t z = 0;
+        while (p < gt && isspace((unsigned char)*p)) p++;
+        if (p >= gt || *p == '/' || *p == '>') break;
+        while (p < gt && !isspace((unsigned char)*p) && *p != '=' && *p != '>' && *p != '/') {
+            if (z + 1 < sizeof(name)) name[z++] = (char)tolower((unsigned char)*p);
+            p++;
+        }
+        name[z] = 0;
+        if (!z) { p++; continue; }
+        while (p < gt && isspace((unsigned char)*p)) p++;
+        value[0] = 0;
+        if (p < gt && *p == '=') {
+            char quote; p++;
+            while (p < gt && isspace((unsigned char)*p)) p++;
+            quote = (*p == '\'' || *p == '"') ? *p++ : 0;
+            z = 0;
+            while (p < gt && (quote ? *p != quote : (!isspace((unsigned char)*p) && *p != '>'))) {
+                if (z + 1 < sizeof(value)) value[z++] = *p;
+                p++;
+            }
+            value[z] = 0;
+            if (quote && p < gt) p++;
+        }
+        snprintf(n->attributes[n->attribute_count].name, sizeof(n->attributes[0].name), "%s", name);
+        snprintf(n->attributes[n->attribute_count].value, sizeof(n->attributes[0].value), "%s", value);
+        n->attribute_count++;
+    }
+}
+
 static void parse_html_range(CwvRenderer *r, const char *start,
                              const char *end, const CwvNode *parent) {
     const char *p = start;
@@ -2193,6 +2226,7 @@ static void parse_html_range(CwvRenderer *r, const char *start,
         CwvNode n;
         node_from_parent(r, &n, tag, parent);
         n.depth = r->parse_depth;      /* see the depth comment in renderer.h */
+        node_capture_attributes(&n, q, gt);
         if (!strcmp(tag, "canvas")) {
             char cw[32] = {0}, ch[32] = {0};
             n.is_canvas = 1;

@@ -72,7 +72,7 @@ int main(void) {
     bad += check(log, "navigator-platform=PlayStation Vita (test stub);window=PlayStation Vita (test stub)");
     bad += check(log, "log: timer fired");
     bad += check(log, "log: q count");
-    bad += check(log, "log: selector counts 3/1/1/1/2/2/1/1/0/1/1/1/1/1/1/1/1/5/1/2");
+    bad += check(log, "log: selector counts 3/1/1/1/2/2/1/1/1/1/1/1/0/1/1/1/1/1/1/1/1/5/1/2");
     bad += check(log, "log: complex selector counts 2/2/1/1");
 
     /* node mutations visible in the renderer state */
@@ -98,8 +98,8 @@ int main(void) {
         if (r->nodes[i].background == 0xFF896745) sel_last = i;
     }
     if (sel_second < 0 || sel_deep < 0 || sel_last < 0 ||
-        r->nodes[sel_second].border_width < 1.99f) {
-        printf("CSS relationship/nth-child/:not styling missing: second=%d deep=%d last=%d\n", sel_second, sel_deep, sel_last);
+        r->nodes[sel_second].border_width < 2.99f) {
+        printf("CSS relationship/nth-child/:not/attribute styling missing: second=%d deep=%d last=%d\n", sel_second, sel_deep, sel_last);
         bad++;
     }
 

@@ -75,6 +75,11 @@ typedef struct {
 } CwvCssRule;
 
 typedef struct {
+    char name[24];
+    char value[64];
+} CwvAttribute;
+
+typedef struct {
     char family[96];          /* CSS font-family name to match */
     char src[1024];           /* resolved URL the font was loaded from */
     int weight;
@@ -347,6 +352,8 @@ typedef struct {
     char vcm[24];             /* vita-control binding name, e.g. "cross" */
     char id[64];              /* HTML id attribute */
     char cls[128];            /* HTML class attribute */
+    CwvAttribute attributes[12]; /* bounded DOM attribute snapshot */
+    unsigned char attribute_count;
     int vcm_active;           /* persistent active state for the VCM binding */
     int control_modal;        /* shows the native modal when VCM is active */
     char control_modal_title[96];

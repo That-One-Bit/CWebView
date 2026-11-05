@@ -1369,6 +1369,23 @@ static int css_compound_matches(const char *compound, const CwvRenderer *r,
             } else snprintf(name, sizeof(name), "%s", expr);
             trim(name);
             if (!strcmp(name, "disabled")) ok = node->disabled && !op;
+            else if (strcmp(name, "id") && strcmp(name, "class")) {
+                int ai;
+                for (ai = 0; ai < node->attribute_count; ++ai) {
+                    const char *actual = node->attributes[ai].value;
+                    size_t al = strlen(actual), vl = strlen(value);
+                    if (strcmp(node->attributes[ai].name, name)) continue;
+                    if (!op) ok = 1;
+                    else if (op[0] == '~') ok = css_class_has(actual, value);
+                    else if (op[0] == '|') ok = !strcmp(actual, value) ||
+                        (strncmp(actual, value, vl) == 0 && actual[vl] == '-');
+                    else if (op[0] == '^') ok = vl && strncmp(actual, value, vl) == 0;
+                    else if (op[0] == '$') ok = vl && al >= vl && !strcmp(actual + al - vl, value);
+                    else if (op[0] == '*') ok = vl && strstr(actual, value) != NULL;
+                    else ok = !strcmp(actual, value);
+                    break;
+                }
+            }
             else if (!strcmp(name, "id")) {
                 if (!op) ok = node->id[0] != 0;
                 else if (op[0] == '~') ok = css_class_has(node->id, value);

@@ -72,3 +72,8 @@ need following siblings are evaluated after the HTML tree is complete.
 ## Explicitly not claimed as supported
 
 Flexbox, CSS Grid, sticky scroll positioning, gradients, multiple background layers, `calc()`, custom properties/variables, `@supports`, `@media` layout semantics, transforms, pseudo-elements, full font-weight ranges, `text-align: justify`, logical margin/padding properties, per-side borders, and full browser line-breaking/Unicode shaping are outside the registered property subset or remain incomplete. They should not be described as Chrome-compatible features.
+
+
+## Attribute selector storage
+
+Generic HTML elements retain up to 12 attributes (24-character names and 64-character values each). The selector matcher supports presence, exact, whitespace-token, language-prefix, prefix, suffix, and substring operators. This is intentionally bounded for console memory use; custom full-parse elements and attributes beyond the storage cap may not participate in attribute matching.
