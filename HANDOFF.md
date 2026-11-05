@@ -1,3 +1,11 @@
+## 2026-11-05 — Shared CWA audio foundation (first stage)
+
+- Established the shared CWA v1 container (`CWAF`) with explicit little-endian fields, retained original media-type and codec identifiers, a byte-exact `DATA` payload, optional `META`, and forward-compatible unknown-chunk skipping. Added `docs/CWA_FORMAT.md` and `tools/cwa_pack.py` for lossless pack/unpack; the packer never transcodes source audio.
+- Added a bounds-checked shared CWA parser and a shared RIFF/WAVE decoder that converts PCM unsigned 8-bit, signed 16/24/32-bit, and IEEE float32 mono/stereo audio into interleaved signed 16-bit PCM. The WAV decoder rejects compressed WAV codecs, unsupported channel layouts, invalid chunk bounds, inconsistent format fields, and malformed sample payloads.
+- Registered `.cwa` as `audio/x-cwa`; added the new shared C sources to Vita, Wii, Wii U (shared-source auto-discovery), and Windows build source lists.
+- Added CWA container/round-trip tests and WAV decoder tests to the aggregate gate runner. CWA, WAV, MIME, shared-source, Wii, Wii U, Vita keyboard/mouse, production/debug main, and `git diff --check` gates pass.
+- This is the shared container/decoder foundation, **not yet a complete playback implementation**: HTML `<audio>` / JavaScript `Audio`, streaming reads, resampling/mixing, and native output backends are not wired yet. No MP3/AAC/Vorbis/Opus/FLAC decoder has been added. The current runtime WAV decoder supports PCM/float WAVE only. The full aggregate gate run still encounters the pre-existing golden-reference drift in `check_reference.sh` and exceeded the execution limit later in the suite. Native Vita/Wii/Wii U SDK builds and physical audio tests were unavailable in this environment.
+
 ## 2026-11-03 — Canvas gradients, text, and image drawing
 
 - Added `createLinearGradient()` and `createRadialGradient()` with `addColorStop()`. Software sampling is applied to fill paths/rectangles and stroke segments, retaining the RGBA backing-store pipeline and clip masks.

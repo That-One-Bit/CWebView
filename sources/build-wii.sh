@@ -296,6 +296,8 @@ WII_SOURCES="
   sources/shared/sources/web/css/cwv_css.c
   sources/shared/sources/core/cwv_cursor.c
   sources/shared/sources/core/cwv_cwi.c
+  sources/shared/sources/core/cwv_cwa.c
+  sources/shared/sources/core/cwv_wav.c
   sources/shared/sources/web/js/modern/cwv_es2015_core.c
   sources/shared/sources/web/js/modern/cwv_es2015_lib.c
   sources/shared/sources/web/js/modern/cwv_es2016_lib.c

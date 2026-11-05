@@ -1,3 +1,11 @@
+## 2026-11-05 — Shared CWA audio foundation
+
+- Added the shared CWA v1 audio container parser and documented the fixed header, media/codec IDs, DATA/META chunks, and validation rules. Added a lossless `tools/cwa_pack.py` utility to wrap and restore source audio bytes without transcoding.
+- Added a shared RIFF/WAVE PCM decoder for unsigned 8-bit, signed 16/24/32-bit integer PCM and 32-bit float, outputting interleaved signed 16-bit mono/stereo samples. Added malformed-input and byte-exact round-trip tests.
+- Registered `.cwa` with the audio MIME registry and included the new shared modules in the Vita, Wii, Wii U, and Windows build source lists.
+- Validation: CWA, WAV, MIME, shared-source, Wii, Wii U, Vita keyboard/mouse, production/debug main, and whitespace gates pass. Full suite still has the existing golden-reference drift in `check_reference.sh` and timed out later; Windows cross-build was skipped because MinGW is unavailable. Native console SDK builds and hardware audio playback are not yet validated.
+- Not yet implemented: platform audio output backends, JS/HTML audio APIs, streaming, resampling/mixing, and compressed codecs.
+
 - Added experimental Canvas 2D `ellipse()` path support with independent radii, rotation, angle ranges, and anticlockwise direction; extended desktop and hardware smoke tests. Platform build scripts no longer install host packages, SDKs, ports, or optional tool packages; they use developer-managed toolchains.
 # Unreleased
 

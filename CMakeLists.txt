@@ -156,6 +156,8 @@ add_executable(${VITA_TARGET}
   sources/shared/sources/core/cwv_broken_image.c # bundled broken-image glyph (compiled-in PNG)
   sources/shared/sources/core/cwv_cursor.c   # touch cursor (bug 36: missing here broke the Vita link)
   sources/shared/sources/core/cwv_cwi.c     # CWI container codec (bug 83: missing here broke the Vita link)
+  sources/shared/sources/core/cwv_cwa.c     # shared CWA audio container parser
+  sources/shared/sources/core/cwv_wav.c     # shared PCM WAVE decoder
   sources/shared/sources/web/js/runtime/duktape/duktape.c        # vendored Duktape 2.7.0 JS engine (MIT)
   # ESM (ES2015+ -> ES5.1 transformer + library prelude): the shared
   # built-in provider every port uses, linked straight into the app

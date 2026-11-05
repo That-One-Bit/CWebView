@@ -6,6 +6,7 @@ int main(void) {
     assert(!strcmp(cwv_mime_from_name("image.svg"), "image/svg+xml"));
     assert(!strcmp(cwv_mime_from_name("clip.MP4"), "video/mp4"));
     assert(!strcmp(cwv_mime_from_name("track.ogg"), "audio/ogg"));
+    assert(!strcmp(cwv_mime_from_name("track.cwa"), "audio/x-cwa"));
     assert(!strcmp(cwv_mime_from_name("notes.txt"), "text/plain"));
     assert(!strcmp(cwv_mime_from_name("page.xhtml"), "application/xhtml+xml"));
     assert(!strcmp(cwv_mime_from_name("no-extension"), "application/octet-stream"));

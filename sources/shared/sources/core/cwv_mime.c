@@ -15,7 +15,7 @@ static const CwvMimeMap g_mime_map[] = {
     {"jpeg", "image/jpeg"}, {"jpe", "image/jpeg"}, {"gif", "image/gif"},
     {"webp", "image/webp"}, {"bmp", "image/bmp"}, {"ico", "image/vnd.microsoft.icon"},
     {"avif", "image/avif"}, {"tif", "image/tiff"}, {"tiff", "image/tiff"},
-    {"mp3", "audio/mpeg"}, {"mp2", "audio/mpeg"}, {"m4a", "audio/mp4"},
+    {"cwa", "audio/x-cwa"}, {"mp3", "audio/mpeg"}, {"mp2", "audio/mpeg"}, {"m4a", "audio/mp4"},
     {"aac", "audio/aac"}, {"wav", "audio/wav"}, {"ogg", "audio/ogg"},
     {"oga", "audio/ogg"}, {"opus", "audio/opus"}, {"flac", "audio/flac"},
     {"mid", "audio/midi"}, {"midi", "audio/midi"},
