@@ -13,6 +13,21 @@ with tempfile.TemporaryDirectory() as d:
     (root / "source.wav").write_bytes(original)
     subprocess.run(["python3", "../tools/cwa_pack.py", "pack", str(root / "source.wav"), str(root / "source.cwa")], check=True)
     subprocess.run(["python3", "../tools/cwa_pack.py", "unpack", str(root / "source.cwa"), str(root / "restored.wav")], check=True)
+    subprocess.run(["python3", "../tools/cwa_pack.py", "validate", str(root / "source.cwa")], check=True)
+    subprocess.run(["python3", "../tools/cwa_pack.py", "pack", str(root / "source.cwa"), str(root / "already_packed.cwa")], check=True)
+    damaged = root / "damaged.cwa"
+    damaged.write_bytes((root / "source.cwa").read_bytes()[:-1])
+    rejected = subprocess.run(["python3", "../tools/cwa_pack.py", "validate", str(damaged)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    assert rejected.returncode != 0
     assert (root / "restored.wav").read_bytes() == original
+    assert (root / "already_packed.cwa").read_bytes() == (root / "source.cwa").read_bytes()
+    # The shared optimization stage used by all four platform builds must
+    # preserve pre-packed CWA bytes while validating the staged container.
+    websrc = root / "websrc"
+    webstage = root / "webstage"
+    websrc.mkdir()
+    (websrc / "audio.cwa").write_bytes((root / "source.cwa").read_bytes())
+    subprocess.run(["bash", "../tools/optimize_web.sh", str(websrc), str(webstage), "cwa-test"], check=True)
+    assert (webstage / "audio.cwa").read_bytes() == (websrc / "audio.cwa").read_bytes()
 PY
-echo "CWA TEST PASSED (container validation and byte-exact pack/unpack)"
+echo "CWA TEST PASSED (validation, byte-exact unpack, idempotent pack, staged preservation)"

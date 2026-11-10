@@ -79,7 +79,18 @@ Restore the exact original bytes:
 python tools/cwa_pack.py unpack music.cwa restored.wav
 ```
 
-Use `--media ID` and `--codec ID` to override automatic extension mapping.
+Validate a container without extracting it:
+
+```sh
+python tools/cwa_pack.py validate music.cwa
+```
+
+Packing is safe to repeat on an existing valid `.cwa`: it validates and copies
+that container byte-for-byte rather than nesting a second CWA header. All four
+platform build pipelines use the shared web staging step, which validates
+staged `.cwa` assets and preserves their original bytes. Invalid CWA files stop
+the build with the offending path. Use `--media ID` and `--codec ID` to
+override automatic extension mapping for raw source files.
 
 ## Initial runtime playback support
 

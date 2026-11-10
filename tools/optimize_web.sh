@@ -46,7 +46,24 @@ optimize_web() {
   # shellcheck disable=SC1091
   source "$ROOT/tools/cwi_pack_stage.sh"
   cwi_pack_stage "$dest" "$label"
-  # 3. combined savings line
+  # 3. CWA assets are already complete containers. Validate them after the
+  # copy/minify/CWI stages, but never wrap them again or rewrite their bytes.
+  local cwa_count=0 cwa_file
+  while IFS= read -r -d '' cwa_file; do
+    if ! command -v python3 >/dev/null 2>&1; then
+      cwv_err "${label}: python3 is required to validate staged CWA audio: $cwa_file"
+      return 1
+    fi
+    if ! python3 "$ROOT/tools/cwa_pack.py" validate "$cwa_file" >/dev/null; then
+      cwv_err "${label}: invalid CWA audio asset: $cwa_file"
+      return 1
+    fi
+    cwa_count=$((cwa_count + 1))
+  done < <(find "$dest" -type f -iname '*.cwa' -print0)
+  if [[ "$cwa_count" -gt 0 ]]; then
+    cwv_ok "[cwa] validated $cwa_count pre-packed audio asset(s) (preserved without re-wrapping)"
+  fi
+  # 4. combined savings line
   after=$(_tree_bytes "$dest")
   if [[ "$before" -gt 0 ]]; then
     pct=$(awk "BEGIN{printf \"%.1f\", ($after-$before)*100/$before}")
