@@ -2794,7 +2794,7 @@ static void js_register(duk_context *ctx, const JsFn *table, size_t count) {
 
 /* --------------------------------------------------------------------------
  * Audio() - one shared native playback channel, fed exclusively by CWA.
- * The first implementation supports CWA-wrapped PCM WAV on native ports.
+ * Native CWA assets are decoded by the shared PCM path on native ports.
  * ------------------------------------------------------------------------ */
 static duk_ret_t js_audio_ctor(duk_context *ctx) {
     const char *src = duk_get_string_default(ctx, 0, "");
@@ -2849,7 +2849,7 @@ static duk_ret_t js_audio_stop(duk_context *ctx) {
 }
 static duk_ret_t js_audio_can_play_type(duk_context *ctx) {
     const char *type = duk_get_string_default(ctx, 0, "");
-    if (strstr(type, "cwa") || strstr(type, "wav")) duk_push_string(ctx, "maybe");
+    if (strstr(type, "cwa")) duk_push_string(ctx, "maybe");
     else duk_push_string(ctx, "");
     return 1;
 }

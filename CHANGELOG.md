@@ -1,3 +1,11 @@
+## 2026-11-10 — Native CWA v2 audio format
+
+- Reworked CWA from a source-file wrapper into a native CW audio format, following CWI's two-representation approach: runtime-native `SAMP` data plus an `ORIG` chunk that preserves the imported file exactly (raw or DEFLATE-compressed). Added `AUDI` sample metadata and retained v1 read/unpack compatibility.
+- Added a compact lossless integer PCM codec with per-channel fixed predictors (orders 0–4), zigzag residuals, Rice coding, independent 4096-frame blocks, and raw-block fallback. Float32 keeps exact IEEE-754 bits in raw blocks. The shared C decoder expands v2 directly to the S16 format used by current platform output.
+- Reworked `tools/cwa_pack.py` to convert WAV PCM/float internally and use optional FFmpeg only at build time for MP3, M4A/MP4 audio, AAC, Ogg/Vorbis, Opus, and FLAC imports. Original bytes remain exactly recoverable. Lossy compressed imports default to S16 (current backend output depth); FLAC defaults to S32. MIDI remains unsupported pending a synthesizer/instrument-bank design.
+- Added an optional CPython C extension (`tools/cwa_codec_native.c`, `tools/setup_cwa.py`) to accelerate packing; the pure-Python reference encoder remains available. Added native/Python encoder parity tests, C decoder tests across 8/16/24/32-bit and float32, multi-block sine coverage, audio-manager integration coverage, v1 compatibility tests, and updated the hardware smoke asset to CWA v2.
+- Validation: WAV, CWA v1/v2, native codec, audio-manager, exact Ogg unpack, and FFmpeg import/unpack fixtures for MP3, M4A, AAC, Ogg/Vorbis, Opus, and FLAC pass; `git diff --check` passes. A representative 82-second, 593 KiB Ogg asset packs to about 4.1 MiB at S16 native playback precision; this is an intentional lossless-decoded-sample tradeoff versus retaining a compressed lossy source stream. Physical Vita/Windows/Wii U playback and target SDK builds remain unverified; Wii output is still stubbed.
+
 ## 2026-11-05 — Shared CWA audio foundation
 
 - Added the shared CWA v1 audio container parser and documented the fixed header, media/codec IDs, DATA/META chunks, and validation rules. Added a lossless `tools/cwa_pack.py` utility to wrap and restore source audio bytes without transcoding.

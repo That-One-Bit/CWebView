@@ -1,4 +1,4 @@
-/* Shared CWA -> WAV -> platform PCM playback bridge. */
+/* Shared native CWA -> platform PCM playback bridge (plus legacy v1 WAV). */
 #include "core/cwv_audio.h"
 #include "core/cwv_cwa.h"
 #include "core/cwv_wav.h"
@@ -37,14 +37,21 @@ int cwv_audio_play_url(CwvRenderer *renderer, const char *url,
         free(file_data);
         return -3;
     }
-    if (cwa.media_type != CWV_CWA_MEDIA_WAV) {
-        free(file_data);
-        return -4;
-    }
-    if (!cwv_wav_decode_s16(cwa.data, cwa.data_length, &samples,
-                            &frames, &rate, &channels)) {
-        free(file_data);
-        return -5;
+    if (cwa.version == 2) {
+        if (!cwv_cwa_decode_s16(&cwa, &samples, &frames, &rate, &channels)) {
+            free(file_data);
+            return -5;
+        }
+    } else {
+        if (cwa.media_type != CWV_CWA_MEDIA_WAV) {
+            free(file_data);
+            return -4;
+        }
+        if (!cwv_wav_decode_s16(cwa.data, cwa.data_length, &samples,
+                                &frames, &rate, &channels)) {
+            free(file_data);
+            return -5;
+        }
     }
     free(file_data);
     cwv_audio_stop();

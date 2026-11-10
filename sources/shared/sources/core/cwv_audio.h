@@ -8,8 +8,8 @@
 extern "C" {
 #endif
 
-/* The first browser audio path intentionally accepts CWA-wrapped WAV only.
- * The CWA container remains mandatory even when the payload is PCM WAV. */
+/* Play a native CWA asset. Legacy CWA v1 WAV files remain supported while
+ * v2 stores decoded PCM in the compact runtime-native representation. */
 int cwv_audio_play_url(CwvRenderer *renderer, const char *url,
                        int loop, double volume);
 void cwv_audio_pause(void);

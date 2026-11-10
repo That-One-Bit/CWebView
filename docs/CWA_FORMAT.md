@@ -1,131 +1,209 @@
 # CWA — CWebView Audio
 
-CWA is the common audio asset container used by all CWebView targets. The
-container standardizes identification and packaging; it does **not** convert
-the encoded audio or guarantee that every platform can decode every codec.
-The original media type and codec are retained in the header, and the original
-encoded payload is stored byte-for-byte in `DATA`.
+CWA is a **native CWebView audio format**, not a wrapper around WAV, MP3,
+Ogg, FLAC, or another source format. Its runtime representation is designed
+for a small shared C decoder. Import-time conversion belongs to the CWV tools;
+console builds do not need the source format's decoder or encoder libraries.
 
-## Version 1 binary layout
+CWA follows the same two-representation idea used by CWI:
 
-All integer fields are unsigned little-endian values. Do not write a native C
-struct directly; serialize each field explicitly.
+- `SAMP` is the native playback representation. The runtime reads it directly
+  and does not invoke a large general-purpose codec.
+- `ORIG` retains the exact imported file bytes, optionally DEFLATE-compressed.
+  The unpacker restores those bytes exactly, including source-format metadata,
+  tags, ancillary chunks, and data that the runtime does not need.
 
-| Offset | Size | Field | Version 1 value / meaning |
+For PCM WAV input, the native representation preserves every decoded sample
+exactly, including its bit depth. Compressed formats are decoded by the build
+tool to a configurable integer depth; the automatic default is S16 for lossy
+formats because that matches current platform output, and S32 for FLAC. The
+original imported file is always preserved exactly in `ORIG`, so a different
+native depth can be generated later from the same source. The platform audio
+backend currently outputs S16 PCM; that output conversion does not change the
+samples stored in CWA or the bytes restored by unpacking.
+
+## CWA v2 binary layout
+
+All integer fields are little-endian. Serialize fields explicitly; do not write
+native C structs directly.
+
+### Fixed header (24 bytes)
+
+| Offset | Size | Field | Meaning |
 |---:|---:|---|---|
 | 0 | 4 | Magic | ASCII `CWAF` |
-| 4 | 2 | Version | `1` |
-| 6 | 2 | Flags | `0` (all bits reserved in v1) |
-| 8 | 2 | Original media type | `CWA_MEDIA_*` identifier |
-| 10 | 2 | Codec | `CWA_CODEC_*` identifier |
-| 12 | 4 | Header size | `24` for v1; may be larger for future header extensions |
-| 16 | 8 | DATA size | Exact encoded payload length |
+| 4 | 2 | Version | `2` |
+| 6 | 2 | Flags | `0` in v2 |
+| 8 | 2 | Source media | Imported source type identifier |
+| 10 | 2 | Native codec | `32` = CWA Rice PCM |
+| 12 | 4 | Header size | `24` for v2 |
+| 16 | 8 | SAMP size | Exact byte size of the `SAMP` chunk |
 
-The header is followed by chunks, each encoded as a four-byte FourCC, a
-32-bit little-endian payload length, and that many bytes. `DATA` is mandatory
-and must occur exactly once; its size must equal the 64-bit `data_size` header
-field. `META` is optional UTF-8 metadata. Unknown chunks are skipped by the
-runtime so future metadata additions remain forward-compatible. The v1 DATA chunk is limited to 4 GiB minus one byte; a future chunked version can add incremental multi-chunk streaming. A truncated
-chunk, duplicate `DATA`, mismatched data size, or unsupported version is
-rejected.
+### Source media identifiers
 
-### Media type IDs
+The header's source-media field records the imported file family. It does not
+determine the runtime decoder; v2 playback always reads the native `SAMP`
+representation.
 
-| ID | Name |
+| ID | Source media |
 |---:|---|
 | 0 | Unknown |
 | 1 | WAV |
 | 2 | MP3 |
-| 3 | MP4 audio (M4A container) |
+| 3 | MP4 audio / M4A |
 | 4 | AAC |
-| 5 | Ogg |
+| 5 | Ogg family (Vorbis/Opus containers) |
 | 6 | FLAC |
-| 7 | MIDI |
+| 7 | MIDI (reserved; not currently packable) |
 
-### Codec IDs
+The v2 codec field is `32` (`CWA Rice PCM`). The older v1 codec IDs remain
+reserved for source codecs such as PCM, MP3, AAC, Vorbis, Opus, FLAC, and MIDI.
 
-| ID | Codec |
+### Chunks
+
+Every chunk is a four-byte FourCC, a 32-bit little-endian payload length, and
+that many payload bytes. Chunks may appear in any order. Unknown chunks are
+skipped. The following chunks are currently defined:
+
+| Chunk | Required | Purpose |
+|---|---|---|
+| `SAMP` | Yes | Native block-compressed PCM used for playback; its size must match the header |
+| `AUDI` | Yes | Audio properties required to interpret `SAMP` |
+| `ORIG` | Yes | Exact original source file, stored raw or DEFLATE-compressed |
+| `META` | No | UTF-8 source filename and informational metadata |
+
+`AUDI` is exactly 20 bytes:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | Sample rate (8,000–384,000 Hz) |
+| 4 | 2 | Channel count (1–8) |
+| 6 | 2 | Sample depth (8, 16, 24, or 32) |
+| 8 | 8 | Frame count |
+| 16 | 2 | Sample format: `1` signed integer PCM, `2` IEEE float32 |
+| 18 | 2 | Reserved; zero |
+
+For integer PCM, 8-bit samples are represented internally as signed two's-
+complement values. This differs from the unsigned 8-bit convention used by
+RIFF/WAVE, and the packer performs that conversion losslessly. 16-, 24-, and
+32-bit samples are signed little-endian. Float32 samples retain their exact
+IEEE-754 bit patterns; float blocks are currently stored raw rather than
+quantized or lossily compressed.
+
+### SAMP block encoding
+
+`SAMP` is a sequence of independent blocks. Each block begins with:
+
+| Size | Field |
 |---:|---|
-| 0 | Unknown |
-| 1 | PCM unsigned 8-bit |
-| 2 | PCM signed 16-bit little-endian |
-| 3 | PCM signed 24-bit little-endian |
-| 4 | PCM signed 32-bit little-endian |
-| 5 | IEEE float 32-bit little-endian |
-| 16 | MP3 |
-| 17 | AAC |
-| 18 | Vorbis |
-| 19 | Opus |
-| 20 | FLAC |
-| 21 | MIDI |
+| 4 | Frame count in this block (nonzero) |
+| 1 | Mode: `0` raw, `1` Rice-coded integer PCM |
+| 3 | Reserved; zero |
 
-The numeric IDs are container identifiers, not platform capability claims.
-The payload remains the original encoded media stream/file. For WAV, the WAV
-file (including its RIFF chunks) is retained; the codec field identifies the
-codec contained by that WAV file. The v1 packer defaults WAV to PCM S16LE as a common default, so override
-`--codec` when the WAV contains another codec.
+Blocks contain at most 4096 frames.
+
+- **Raw mode (`0`):** interleaved sample bytes, `frames × channels × bytes_per_sample`.
+- **Rice mode (`1`):** one channel stream at a time. Each channel starts with
+  `u8 k`, `u8 predictor_order` (0–4), `u16 reserved` (zero),
+  `u32 encoded_byte_count`, and `predictor_order` seed samples in the declared
+  signed sample width. The remaining samples are represented as residuals
+  from a fixed predictor of order 0, 1, 2, 3, or 4. The encoder chooses the
+  smallest representation for each channel block. Each signed residual is
+  zigzag-mapped to an unsigned integer, then encoded with Rice parameter `k`:
+  unary quotient
+  (zero bits followed by one), then `k` remainder bits, most-significant bit
+  first. The byte count bounds each channel bitstream; only zero padding in the
+  final byte is permitted.
+
+The packer selects raw mode whenever Rice coding would not save space. Float32
+uses raw blocks to preserve all bit patterns. This deliberately favors a small,
+straightforward runtime decoder over a complicated codec implementation. The
+predictor is a compact FLAC-like fixed predictor; it is not the FLAC bitstream
+or a dependency on a FLAC decoder.
+
+### ORIG chunk
+
+`ORIG` starts with a one-byte method and an eight-byte original byte count:
+
+- Method `0`: remaining bytes are the original file verbatim.
+- Method `1`: remaining bytes are a zlib/DEFLATE stream that expands to the
+  declared original byte count.
+
+Unpacking validates the declared size and compression stream before writing
+anything. This guarantees byte-exact reconstruction; `ORIG` is not a second
+runtime playback stream.
+
+## Legacy CWA v1
+
+CWA v1 remains readable for compatibility. It stores a source media/codec ID
+and a byte-exact `DATA` chunk, with optional `META`. The old format is retained
+as a legacy import format; newly packed files use v2. Existing v1 CWA files are
+not silently rewritten by the build staging process.
 
 ## Tooling
 
-Wrap a source file without transcoding:
+Pack an ordinary WAV file into native CWA:
 
 ```sh
 python tools/cwa_pack.py pack music.wav music.cwa
 ```
 
-Restore the exact original bytes:
+Unpack to the exact original source bytes:
 
 ```sh
 python tools/cwa_pack.py unpack music.cwa restored.wav
 ```
 
-Validate a container without extracting it:
+Validate the container and exact-source chunk without decoding all samples:
 
 ```sh
 python tools/cwa_pack.py validate music.cwa
 ```
 
-Packing is safe to repeat on an existing valid `.cwa`: it validates and copies
-that container byte-for-byte rather than nesting a second CWA header. All four
-platform build pipelines use the shared web staging step, which validates
-staged `.cwa` assets and preserves their original bytes. Invalid CWA files stop
-the build with the offending path. Use `--media ID` and `--codec ID` to
-override automatic extension mapping for raw source files.
+Run the slower full sample-stream check as well:
 
-## Initial runtime playback support
-
-The first browser playback backend accepts **CWA-wrapped PCM WAV** only. The
-`DATA` chunk contains the complete RIFF/WAVE file; the runtime validates CWA,
-then decodes PCM/IEEE-float WAV to interleaved signed 16-bit samples. Raw WAV
-files are not accepted by `Audio()` because CWA is the required shared audio
-asset format.
-
-The initial JavaScript surface is:
-
-```js
-const sound = new Audio("audio/theme.cwa");
-sound.loop = true;
-sound.volume = 0.75; // range 0.0 to 1.0
-sound.play();        // returns true when native playback starts
-sound.pause();
-sound.play();         // resumes when the same source is paused
-sound.stop();
+```sh
+python tools/cwa_pack.py validate music.cwa --deep
 ```
 
-`window.Audio` is also provided. HTML `<audio>` controls/elements are not wired
-up yet; use the JavaScript `Audio` constructor for now. This is an early
-embedded-browser API, not a complete WHATWG HTMLMediaElement implementation: `play()` is synchronous and
-returns a boolean rather than a Promise; currentTime, duration, events,
-multiple simultaneous tracks, source selection, and compressed codecs are
-not implemented yet. The initial implementation has one active playback
-channel shared by all `Audio` objects. Local and remote CWA resources are capped at 32 MiB by
-the playback loader. Vita uses the native SceAudio output port and a worker
-thread; Windows uses WinMM wave output. Wii U currently has a basic SDL queued
-audio path; Wii output is intentionally stubbed until its native audio backend
-is implemented. The initial Vita/Windows implementation is the hardware test
-priority.
+WAV integer PCM (8/16/24/32-bit), IEEE float32, and standard
+WAVEFORMATEXTENSIBLE PCM/float subformats are decoded by the built-in Python
+packer. Other supported source extensions (MP3, M4A/MP4 audio, AAC, Ogg/Vorbis,
+Opus, and FLAC) can be imported when FFmpeg is installed. FFmpeg is used only
+by the build-time tool to decode compressed sources: lossy formats default to
+S16 because that is the output precision of all current platform backends;
+FLAC defaults to S32 to avoid reducing its PCM precision. Override this with
+`--decode-bits 16|24|32` when a different native sample depth is needed. The
+exact original compressed file is always retained in `ORIG`. MIDI is not yet a
+supported runtime audio source because it requires a synthesizer and instrument
+bank, not just a waveform decoder.
 
-A ready-to-copy hardware test page and generated tone are in
-`test_pages/audio/audio_smoke.html` and `test_pages/audio/audio_smoke.cwa`.
-Copy both into the same folder under the app's `web/` directory, open the
-HTML page, and press Play. The page also checks pause/resume and stop.
+The Python tool verifies the exact source bytes before writing a new CWA.
+Pass `--verify-samples` to decode the newly encoded sample stream and compare
+it with the source samples as an additional, slower check. Repacking an
+existing valid CWA copies it byte-for-byte and
+never nests a CWA inside another CWA. The shared web staging step validates
+pre-packed CWA assets and preserves their bytes.
+
+## Runtime support
+
+The shared C runtime now reads both legacy v1 WAV payloads and native v2
+`SAMP` blocks. V2 playback does not need WAV, MP3, Vorbis, Opus, FLAC, or AAC
+runtime decoder libraries. The CWA parser validates chunk boundaries and
+audio metadata; the native decoder expands the Rice/raw sample representation
+to the S16 buffers currently consumed by platform output backends. The file
+format can retain up to eight channels, but current platform playback accepts
+mono/stereo only; surround downmixing and channel-layout metadata are future
+work.
+
+Current platform output status remains:
+
+- PS Vita: native SceAudio output port and worker thread.
+- Windows: WinMM wave output.
+- Wii U: SDL queued audio.
+- Wii: output backend still stubbed.
+
+The JavaScript `Audio` constructor uses CWA resources. It remains an early
+embedded-browser API rather than a complete WHATWG `HTMLMediaElement`: one
+shared playback channel, synchronous `play()` result, and no duration,
+currentTime, events, or simultaneous tracks yet.

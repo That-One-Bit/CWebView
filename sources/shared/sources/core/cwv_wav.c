@@ -14,6 +14,18 @@ static unsigned rd32(const unsigned char *p)
            ((unsigned)p[2] << 16) | ((unsigned)p[3] << 24);
 }
 
+static float rd_float32(const unsigned char *p)
+{
+    uint32_t raw = (uint32_t)rd32(p);
+    float value;
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    raw = ((raw & 0x000000FFu) << 24) | ((raw & 0x0000FF00u) << 8) |
+          ((raw & 0x00FF0000u) >> 8) | ((raw & 0xFF000000u) >> 24);
+#endif
+    memcpy(&value, &raw, sizeof(value));
+    return value;
+}
+
 static int16_t clamp_s16(long value)
 {
     if (value < -32768L) value = -32768L;
@@ -25,9 +37,7 @@ static int16_t decode_sample(const unsigned char *p, unsigned bits,
                              unsigned format)
 {
     if (format == 3 && bits == 32) {
-        float value;
-        uint32_t raw_bits = (uint32_t)rd32(p);
-        memcpy(&value, &raw_bits, sizeof(value));
+        float value = rd_float32(p);
         if (!(value == value)) value = 0.0f;
         if (value <= -1.0f) return (int16_t)-32768;
         if (value >= 1.0f) return (int16_t)32767;

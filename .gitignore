@@ -57,3 +57,8 @@ desktop_test/es2015_unit/a.out
 # --- python bytecode ---
 __pycache__/
 *.pyc
+# --- optional native Python tool extensions ---------------------------
+tools/build/
+tools/*.so
+tools/*.pyd
+desktop_test/audio_test
