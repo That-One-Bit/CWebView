@@ -5,6 +5,9 @@ gcc -std=gnu11 -O1 -I stubs -I ../sources/shared/sources \
     -DCWV_APP_DATA_DIR='"CWV00001"' \
     canvas2d_test.c stub_impl.c \
     ../sources/shared/sources/core/cwv_backend.c \
+    ../sources/shared/sources/core/cwv_audio.c \
+    ../sources/shared/sources/core/cwv_cwa.c \
+    ../sources/shared/sources/core/cwv_wav.c \
     cwv_platform_stub.c \
     ../sources/shared/sources/core/cwv_broken_image.c \
     ../sources/shared/sources/web/css/cwv_css.c \

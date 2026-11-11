@@ -1,3 +1,13 @@
+## 2026-11-11 — Canvas 2D API completion, CSS at-rules, gate repair
+
+- Completed the Canvas 2D surface against Chrome/Firefox: added `arcTo`, `roundRect`, `isPointInPath`, `isPointInStroke`, `reset()`, `createConicGradient`, `toDataURL()`/`toBlob()` (built-in PNG writer) and `ctx.canvas`, plus the missing state properties `globalCompositeOperation`, `imageSmoothingEnabled`/`Quality`, `shadowColor`/`Blur`/`OffsetX`/`OffsetY`, `filter`, `direction`, `letterSpacing`, `wordSpacing`, `fontKerning`, `fontStretch`, `fontVariantCaps` and `textRendering`.
+- Fixed three real parity defects found by the audit: `fill()` used an even-odd scanline and ignored the fill rule (now nonzero by default with `fill('evenodd')` support), 9-argument `drawImage` dropped the whole draw when the source rectangle ran off the image (now clamps and scales the destination proportionally), and new contexts lacked the full default state.
+- Implemented Porter-Duff and separable blend modes in the software rasteriser, alpha-weighted bilinear sampling under `imageSmoothingEnabled`, per-pixel filter chains, approximate shadow passes, and conic-gradient sampling.
+- Text now reports full TextMetrics (bounding boxes and baselines) consistent with the bitmap face, honours `direction` for `start`/`end`, applies `letterSpacing`/`wordSpacing` to measurement and drawing, supports all six baselines, and condenses to `maxWidth` the way Chrome does.
+- CSS: `@media` and `@supports` are evaluated at parse time (width/height/orientation features, comma-OR, `and` chains, `not`), other at-rules are skipped whole, and `@import` statements no longer leak into the following rule. Previously the prelude became a non-matching selector and the block's remaining rules leaked into the global sheet. Added `desktop_test/css_media_unit.c` as a gate.
+- Gates: nine scripts still linked `cwv_js.c` without the newer audio units and failed to link; all now link `cwv_audio.c`/`cwv_cwa.c`/`cwv_wav.c`. `check_reference.sh` re-blessed because `@font-face` is no longer recorded as a rule (18 → 17 rules on the reference sheet, no layout change).
+- Verification: `run_all_gates.sh` FAILURES=0 (26 gates), golden reference identical at 6813 lines, and the canvas fixtures assert the new API surface, fill rules, compositing, text alignment and PNG export.
+
 ## 2026-11-10 — Agent handoff rewrite
 
 - Replaced the chronological, partially stale `HANDOFF.md` with a current project guide covering architecture, implementation rules, platform status, CWA v2, Canvas 2D, experimental features, known limitations, verification workflow, and the recommended next work sequence.

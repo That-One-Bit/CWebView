@@ -1156,34 +1156,237 @@ static char *css_strip_comments(const char *css) {
     return out;
 }
 
-void parse_css(CwvRenderer *r, const char *css) {
-    char *clean = css_strip_comments(css);
-    const char *p;
-    if (!clean) return;
-    p = clean;
+/* (86) At-rules.  The stylesheet scanner used to be a flat brace walker, so
+ * "@media (...) {" became an inert "selector" and the inner rules leaked
+ * into the sheet one block at a time.  Real sites (Bootstrap-derived pages
+ * in particular) are built on @media and :root custom properties, so the
+ * prelude now decides whether the body is parsed, skipped, or evaluated:
+ *
+ *   @media <condition>   parse the body only when the condition matches the
+ *                        published viewport (comma = OR, "and" = AND,
+ *                        min/max width and height, orientation, screen/all
+ *                        vs print; unknown features are false like Chrome)
+ *   @supports <test>     parse the body when the tested declaration's
+ *                        property is registered ("not" inverts)
+ *   anything else        skipped whole (@font-face, @keyframes, @page, ...)
+ *
+ * @import is a statement, not a block: it is skipped up to its semicolon so
+ * its text never joins the next selector.
+ * ==========================================================================*/
+
+static const char *css_match_block(const char *open) {
+    int depth = 0;
+    const char *p = open;
+    while (p && *p) {
+        if (*p == '{') depth++;
+        else if (*p == '}' && --depth == 0) return p;
+        p++;
+    }
+    return NULL;
+}
+
+static int css_ci_prefix(const char *s, const char *pre) {
+    while (*pre) {
+        if (tolower((unsigned char)*s) != tolower((unsigned char)*pre)) return 0;
+        s++; pre++;
+    }
+    return 1;
+}
+
+/* "600px" / "40em" / "1.5rem" / "300" -> renderer units.  1em = 16 units,
+ * matching the CSS convention used by css_length_pct() above. */
+static float css_media_px(const char *v) {
+    char *end = NULL;
+    float num;
+    while (*v == ' ' || *v == '\t') v++;
+    num = (float)strtod(v, &end);
+    if (!end) return num;
+    while (*end == ' ' || *end == '\t') end++;
+    if (css_ci_prefix(end, "rem") || css_ci_prefix(end, "em")) return num * 16.0f;
+    return num;
+}
+
+/* One media feature: min-width, max-width, min-height, max-height, width,
+ * height, orientation.  Unknown features are false, as in a browser. */
+static int css_media_feature(const char *feat, const char *val) {
+    char vbuf[64];
+    size_t vl;
+    if (!feat || !val) return 0;
+    vl = strlen(val);
+    if (vl >= sizeof(vbuf)) vl = sizeof(vbuf) - 1;
+    memcpy(vbuf, val, vl);
+    vbuf[vl] = 0;
+    trim(vbuf);            /* " landscape", " 600px" arrive untrimmed */
+    val = vbuf;
+    if (!strcmp(feat, "min-width"))  return g_css_view_w >= css_media_px(val) - 0.01f;
+    if (!strcmp(feat, "max-width"))  return g_css_view_w <= css_media_px(val) + 0.01f;
+    if (!strcmp(feat, "min-height")) return g_css_view_h >= css_media_px(val) - 0.01f;
+    if (!strcmp(feat, "max-height")) return g_css_view_h <= css_media_px(val) + 0.01f;
+    if (!strcmp(feat, "width"))      return css_media_px(val) >= g_css_view_w - 0.5f &&
+                                            css_media_px(val) <= g_css_view_w + 0.5f;
+    if (!strcmp(feat, "height"))     return css_media_px(val) >= g_css_view_h - 0.5f &&
+                                            css_media_px(val) <= g_css_view_h + 0.5f;
+    if (!strcmp(feat, "orientation")) {
+        int landscape = g_css_view_w >= g_css_view_h;
+        if (css_ci_prefix(val, "landscape")) return landscape;
+        if (css_ci_prefix(val, "portrait")) return !landscape;
+    }
+    return 0;
+}
+
+/* One comma-separated alternative: media type terms and feature terms
+ * joined by "and".  Every term must hold. */
+static int css_media_alternative_matches(const char *alt) {
+    char work[512];
+    char *p;
+    snprintf(work, sizeof(work), "%s", alt);
+    p = work;
+    while (p && *p) {
+        char *next = NULL;
+        char *and_at = NULL;
+        char *q;
+        int ok;
+        /* split on a case-insensitive " and " */
+        for (q = p; *q; q++) {
+            if ((q == p || q[-1] == ' ') && (q[0] == 'a' || q[0] == 'A') &&
+                css_ci_prefix(q, "and") && q[3] == ' ') { and_at = q; break; }
+        }
+        if (and_at) { *and_at = 0; next = and_at + 3; }
+        trim(p);
+        if (!*p) { p = next; continue; }
+        if (*p == '(') {
+            char *close = strrchr(p, ')');
+            char *colon;
+            if (!close) return 0;
+            *close = 0;
+            p++;  /* past '(' */
+            colon = strchr(p, ':');
+            if (!colon) return 0;
+            *colon = 0;
+            {
+                char feat[48];
+                size_t fl = strlen(p);
+                if (fl >= sizeof(feat)) fl = sizeof(feat) - 1;
+                memcpy(feat, p, fl); feat[fl] = 0;
+                trim(feat);
+                for (q = feat; *q; q++) *q = (char)tolower((unsigned char)*q);
+                ok = css_media_feature(feat, colon + 1);
+            }
+        } else {
+            /* media type: strip a leading "only" */
+            if (css_ci_prefix(p, "only ")) { p += 5; trim(p); }
+            if (css_ci_prefix(p, "all") || css_ci_prefix(p, "screen")) ok = 1;
+            else ok = 0;   /* print, speech, tv ... all false here */
+        }
+        if (!ok) return 0;
+        p = next;
+    }
+    return 1;
+}
+
+static int css_media_matches(const char *cond) {
+    char work[640];
+    char *alt, *save = NULL;
+    if (!cond) return 0;
+    snprintf(work, sizeof(work), "%s", cond);
+    for (alt = work; alt; ) {
+        char *comma = NULL;
+        char *q;
+        for (q = alt; *q; q++) if (*q == ',') { comma = q; break; }
+        if (comma) { *comma = 0; save = comma + 1; } else save = NULL;
+        if (css_media_alternative_matches(alt)) return 1;
+        alt = save;
+    }
+    return 0;
+}
+
+/* @supports: "(prop: value)" or "not (prop: value)"; a property is
+ * "supported" when it has a handler in the CSS_PROPERTIES registry. */
+static int css_supports_matches(const char *test) {
+    char work[256];
+    char *p, *colon;
+    int negate = 0;
+    size_t n;
+    snprintf(work, sizeof(work), "%s", test);
+    p = work;
+    trim(p);
+    if (css_ci_prefix(p, "not ")) { negate = 1; p += 4; trim(p); }
+    if (*p == '(') {
+        n = strlen(p);
+        if (n && p[n - 1] == ')') p[n - 1] = 0;
+        p++;
+    }
+    colon = strchr(p, ':');
+    if (!colon) return 0;
+    *colon = 0;
+    trim(p);
+    {
+        char prop[64];
+        size_t pl = strlen(p);
+        char *q;
+        int known;
+        if (pl >= sizeof(prop)) pl = sizeof(prop) - 1;
+        memcpy(prop, p, pl); prop[pl] = 0;
+        for (q = prop; *q; q++) *q = (char)tolower((unsigned char)*q);
+        known = css_property_find(prop) != NULL;
+        return negate ? !known : known;
+    }
+}
+
+/* Scan one stylesheet body and collect rules.  Recursive for the bodies of
+ * matching @media / @supports blocks so nested rules keep their order. */
+static void css_parse_rules(CwvRenderer *r, const char *text) {
+    const char *p = text;
     while (p && *p && r->rule_count < VW_MAX_RULES) {
         const char *a = strchr(p, '{');
+        const char *semi = strchr(p, ';');
         if (!a) break;
-        const char *b = strchr(a + 1, '}');
-        if (!b) break;
-
-        char sel[256], decl[2048];
-        size_t sl = (size_t)(a - p);
-        if (sl >= sizeof(sel)) sl = sizeof(sel) - 1;
-        memcpy(sel, p, sl);
-        sel[sl] = 0;
-        size_t dl = (size_t)(b - a - 1);
-        if (dl >= sizeof(decl)) dl = sizeof(decl) - 1;
-        memcpy(decl, a + 1, dl);
-        decl[dl] = 0;
-
-        /* Strip comments. */
-        char *c = strstr(sel, "/*");
-        if (c) *c = 0;
-        trim(sel);
-        if (*sel) add_css_rule(r, sel, decl);
-        p = b + 1;
+        /* @import (and any other statement at-rule) ends at its semicolon */
+        if (semi && semi < a && strstr(p, "@import")) { p = semi + 1; continue; }
+        {
+            const char *b = css_match_block(a);
+            char sel[256];
+            size_t sl = (size_t)(a - p);
+            if (!b) break;
+            if (sl >= sizeof(sel)) sl = sizeof(sel) - 1;
+            memcpy(sel, p, sl);
+            sel[sl] = 0;
+            {
+                char *c = strstr(sel, "/*");
+                if (c) *c = 0;
+            }
+            trim(sel);
+            if (sel[0] == '@') {
+                int take = 0;
+                if (css_ci_prefix(sel, "@media")) take = css_media_matches(sel + 6);
+                else if (css_ci_prefix(sel, "@supports")) take = css_supports_matches(sel + 9);
+                if (take) {
+                    size_t dl = (size_t)(b - a - 1);
+                    char *body = (char *)malloc(dl + 1);
+                    if (body) {
+                        memcpy(body, a + 1, dl);
+                        body[dl] = 0;
+                        css_parse_rules(r, body);
+                        free(body);
+                    }
+                }
+            } else if (*sel) {
+                char decl[2048];
+                size_t dl = (size_t)(b - a - 1);
+                if (dl >= sizeof(decl)) dl = sizeof(decl) - 1;
+                memcpy(decl, a + 1, dl);
+                decl[dl] = 0;
+                add_css_rule(r, sel, decl);
+            }
+            p = b + 1;
+        }
     }
+}
+
+void parse_css(CwvRenderer *r, const char *css) {
+    char *clean = css_strip_comments(css);
+    if (!clean) return;
+    css_parse_rules(r, clean);
     free(clean);
 }
 

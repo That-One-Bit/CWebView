@@ -465,6 +465,186 @@ static int js_canvas_rect_bounds(CwvNode *n, double dx, double dy,
     return 1;
 }
 
+/* (86) globalCompositeOperation.  Every drawing entry point calls
+ * js_canvas_load_comp() first; the painter then blends with the requested
+ * Porter-Duff / separable blend mode instead of always source-over. */
+enum {
+    CWV_COMP_SOURCE_OVER = 0, CWV_COMP_DEST_OUT, CWV_COMP_DEST_OVER,
+    CWV_COMP_SRC_ATOP, CWV_COMP_SRC_IN, CWV_COMP_DEST_IN, CWV_COMP_XOR,
+    CWV_COMP_LIGHTER, CWV_COMP_COPY, CWV_COMP_MULTIPLY, CWV_COMP_SCREEN,
+    CWV_COMP_OVERLAY, CWV_COMP_DARKEN, CWV_COMP_LIGHTEN
+};
+static int js_canvas_comp = CWV_COMP_SOURCE_OVER;
+
+static void js_canvas_load_comp(duk_context *ctx) {
+    const char *op = NULL;
+    js_canvas_comp = CWV_COMP_SOURCE_OVER;
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, "globalCompositeOperation");
+    if (duk_is_string(ctx, -1)) op = duk_get_string(ctx, -1);
+    if (op) {
+        if (!strcmp(op, "destination-out")) js_canvas_comp = CWV_COMP_DEST_OUT;
+        else if (!strcmp(op, "destination-over")) js_canvas_comp = CWV_COMP_DEST_OVER;
+        else if (!strcmp(op, "source-atop")) js_canvas_comp = CWV_COMP_SRC_ATOP;
+        else if (!strcmp(op, "source-in")) js_canvas_comp = CWV_COMP_SRC_IN;
+        else if (!strcmp(op, "destination-in")) js_canvas_comp = CWV_COMP_DEST_IN;
+        else if (!strcmp(op, "xor")) js_canvas_comp = CWV_COMP_XOR;
+        else if (!strcmp(op, "lighter")) js_canvas_comp = CWV_COMP_LIGHTER;
+        else if (!strcmp(op, "copy")) js_canvas_comp = CWV_COMP_COPY;
+        else if (!strcmp(op, "multiply")) js_canvas_comp = CWV_COMP_MULTIPLY;
+        else if (!strcmp(op, "screen")) js_canvas_comp = CWV_COMP_SCREEN;
+        else if (!strcmp(op, "overlay")) js_canvas_comp = CWV_COMP_OVERLAY;
+        else if (!strcmp(op, "darken")) js_canvas_comp = CWV_COMP_DARKEN;
+        else if (!strcmp(op, "lighten")) js_canvas_comp = CWV_COMP_LIGHTEN;
+    }
+    duk_pop_2(ctx);
+}
+
+/* (86) shadows and filters: per-op approximations.  Offsets are exact;
+ * blur is a bounded multi-pass spread (documented in SUPPORTED_METHODS), and
+ * the CSS filter subset is applied per painted pixel. */
+static int js_canvas_shadow_active = 0;
+static unsigned js_canvas_shadow_color = 0;
+static double js_canvas_shadow_dx = 0.0, js_canvas_shadow_dy = 0.0, js_canvas_shadow_blur = 0.0;
+static int js_canvas_in_shadow_pass = 0;
+enum { CWV_FILTER_NONE = 0, CWV_FILTER_GRAYSCALE, CWV_FILTER_SEPIA, CWV_FILTER_INVERT,
+       CWV_FILTER_BRIGHTNESS, CWV_FILTER_CONTRAST, CWV_FILTER_SATURATE, CWV_FILTER_OPACITY };
+static int js_canvas_filter_mode[4];
+static double js_canvas_filter_amount[4];
+static int js_canvas_filter_count = 0;
+
+static void js_canvas_load_shadow(duk_context *ctx) {
+    unsigned color;
+    js_canvas_shadow_active = 0;
+    js_canvas_shadow_dx = js_canvas_shadow_dy = js_canvas_shadow_blur = 0.0;
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, "shadowColor");
+    color = parse_color(duk_is_string(ctx, -1) ? duk_get_string(ctx, -1) : "rgba(0,0,0,0)",
+                        rgba(0, 0, 0, 0));
+    duk_pop(ctx);
+    if (!(color & 0xff000000u)) { duk_pop(ctx); return; }
+    duk_get_prop_string(ctx, -1, "shadowOffsetX");
+    js_canvas_shadow_dx = duk_get_number_default(ctx, -1, 0.0); duk_pop(ctx);
+    duk_get_prop_string(ctx, -1, "shadowOffsetY");
+    js_canvas_shadow_dy = duk_get_number_default(ctx, -1, 0.0); duk_pop(ctx);
+    duk_get_prop_string(ctx, -1, "shadowBlur");
+    js_canvas_shadow_blur = duk_get_number_default(ctx, -1, 0.0); duk_pop(ctx);
+    duk_pop(ctx);
+    if (!isfinite(js_canvas_shadow_dx) || !isfinite(js_canvas_shadow_dy) ||
+        !isfinite(js_canvas_shadow_blur)) return;
+    if (js_canvas_shadow_blur < 0.0) js_canvas_shadow_blur = 0.0;
+    if (js_canvas_shadow_blur > 32.0) js_canvas_shadow_blur = 32.0;
+    js_canvas_shadow_color = color;
+    js_canvas_shadow_active = 1;
+}
+
+static void js_canvas_load_filter(duk_context *ctx) {
+    const char *f = NULL;
+    js_canvas_filter_count = 0;
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, "filter");
+    if (duk_is_string(ctx, -1)) f = duk_get_string(ctx, -1);
+    if (f && strcmp(f, "none") && *f) {
+        const char *p = f;
+        while (*p && js_canvas_filter_count < 4) {
+            char name[32];
+            size_t n = 0;
+            int mode = CWV_FILTER_NONE;
+            double amt = 1.0;
+            while (*p == ' ') p++;
+            while (*p && *p != '(' && *p != ' ' && n < sizeof(name) - 1)
+                name[n++] = (char)tolower((unsigned char)*p++);
+            name[n] = 0;
+            if (!*name) break;
+            if (*p == '(') {
+                char *end = NULL;
+                p++;
+                amt = strtod(p, &end);
+                while (end && *end == ' ') end++;
+                if (end && *end == '%') amt /= 100.0;
+                while (p && *p && *p != ')') p++;
+                if (*p == ')') p++;
+                while (*p == ' ') p++;
+            }
+            if (!strcmp(name, "grayscale")) mode = CWV_FILTER_GRAYSCALE;
+            else if (!strcmp(name, "sepia")) mode = CWV_FILTER_SEPIA;
+            else if (!strcmp(name, "invert")) mode = CWV_FILTER_INVERT;
+            else if (!strcmp(name, "brightness")) mode = CWV_FILTER_BRIGHTNESS;
+            else if (!strcmp(name, "contrast")) mode = CWV_FILTER_CONTRAST;
+            else if (!strcmp(name, "saturate")) mode = CWV_FILTER_SATURATE;
+            else if (!strcmp(name, "opacity")) mode = CWV_FILTER_OPACITY;
+            else if (!strcmp(name, "blur")) mode = CWV_FILTER_NONE; /* spatial: approximated below */
+            if (mode != CWV_FILTER_NONE) {
+                js_canvas_filter_mode[js_canvas_filter_count] = mode;
+                js_canvas_filter_amount[js_canvas_filter_count] = isfinite(amt) ? amt : 1.0;
+                js_canvas_filter_count++;
+            }
+            if (*p == 0) break;
+        }
+    }
+    duk_pop_2(ctx);
+}
+
+/* Apply the loaded filter chain to one source colour (0..255 each). */
+static void js_canvas_apply_filters(unsigned *rr, unsigned *gg, unsigned *bb, double *aa) {
+    int i;
+    for (i = 0; i < js_canvas_filter_count; i++) {
+        double r = *rr / 255.0, g = *gg / 255.0, b = *bb / 255.0;
+        double a = js_canvas_filter_amount[i];
+        switch (js_canvas_filter_mode[i]) {
+        case CWV_FILTER_GRAYSCALE: {
+            double l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            r += (l - r) * a; g += (l - g) * a; b += (l - b) * a;
+            break;
+        }
+        case CWV_FILTER_SEPIA: {
+            double sr = 0.393 * r + 0.769 * g + 0.189 * b;
+            double sg = 0.349 * r + 0.686 * g + 0.168 * b;
+            double sb = 0.272 * r + 0.534 * g + 0.131 * b;
+            r += (sr - r) * a; g += (sg - g) * a; b += (sb - b) * a;
+            break;
+        }
+        case CWV_FILTER_INVERT:
+            r += ((1.0 - r) - r) * a; g += ((1.0 - g) - g) * a; b += ((1.0 - b) - b) * a;
+            break;
+        case CWV_FILTER_BRIGHTNESS:
+            r *= a; g *= a; b *= a;
+            break;
+        case CWV_FILTER_CONTRAST:
+            r = (r - 0.5) * a + 0.5; g = (g - 0.5) * a + 0.5; b = (b - 0.5) * a + 0.5;
+            break;
+        case CWV_FILTER_SATURATE: {
+            double l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            r = l + (r - l) * a; g = l + (g - l) * a; b = l + (b - l) * a;
+            break;
+        }
+        case CWV_FILTER_OPACITY:
+            *aa *= a;
+            break;
+        default: break;
+        }
+        if (r < 0.0) r = 0.0; if (r > 1.0) r = 1.0;
+        if (g < 0.0) g = 0.0; if (g > 1.0) g = 1.0;
+        if (b < 0.0) b = 0.0; if (b > 1.0) b = 1.0;
+        *rr = (unsigned)(r * 255.0 + 0.5);
+        *gg = (unsigned)(g * 255.0 + 0.5);
+        *bb = (unsigned)(b * 255.0 + 0.5);
+    }
+}
+
+/* separable blend function: B(Cb, Cs) in 0..1 */
+static double js_canvas_blend_channel(int mode, double cb, double cs) {
+    switch (mode) {
+        case CWV_COMP_MULTIPLY: return cb * cs;
+        case CWV_COMP_SCREEN:   return cb + cs - cb * cs;
+        case CWV_COMP_OVERLAY:  return cb <= 0.5 ? 2.0 * cb * cs
+                                                 : 1.0 - 2.0 * (1.0 - cb) * (1.0 - cs);
+        case CWV_COMP_DARKEN:   return cb < cs ? cb : cs;
+        case CWV_COMP_LIGHTEN:  return cb > cs ? cb : cs;
+        default:                return cs;
+    }
+}
+
 static void js_canvas_paint_bounds(CwvNode *n, int x0, int y0, int x1, int y1,
                                    unsigned color, double alpha) {
     int x, y;
@@ -477,10 +657,27 @@ static void js_canvas_paint_bounds(CwvNode *n, int x0, int y0, int x1, int y1,
     sg = (color >> 8) & 255u;
     sb = (color >> 16) & 255u;
     sa = alpha * ((color >> 24) & 255u) / 255.0;
+    if (js_canvas_filter_count) js_canvas_apply_filters(&sr, &sg, &sb, &sa);
+    if (js_canvas_shadow_active && !js_canvas_in_shadow_pass) {
+        int pass, passes = js_canvas_shadow_blur > 0.5 ? 2 : 1;
+        double shadow_alpha = ((js_canvas_shadow_color >> 24) & 255u) / 255.0;
+        js_canvas_in_shadow_pass = 1;
+        for (pass = 0; pass < passes; pass++) {
+            double spread = js_canvas_shadow_blur > 0.5 ? (double)pass * (js_canvas_shadow_blur * 0.5) : 0.0;
+            double a = alpha * shadow_alpha / (js_canvas_shadow_blur > 0.5 ? (double)passes : 1.0);
+            js_canvas_paint_bounds(n,
+                x0 + (int)floor(js_canvas_shadow_dx - spread),
+                y0 + (int)floor(js_canvas_shadow_dy - spread),
+                x1 + (int)ceil(js_canvas_shadow_dx + spread),
+                y1 + (int)ceil(js_canvas_shadow_dy + spread),
+                js_canvas_shadow_color, a);
+        }
+        js_canvas_in_shadow_pass = 0;
+    }
 
     /* The common opaque case avoids per-pixel floating-point compositing.
        This matters for animated canvases that repaint large solid regions. */
-    if (sa >= 1.0 && !n->canvas_clip_mask) {
+    if (sa >= 1.0 && !n->canvas_clip_mask && js_canvas_comp == CWV_COMP_SOURCE_OVER) {
         for (y = y0; y < y1; y++) {
             unsigned char *p = n->canvas_pixels +
                 ((size_t)y * n->canvas_width + x0) * 4u;
@@ -498,12 +695,66 @@ static void js_canvas_paint_bounds(CwvNode *n, int x0, int y0, int x1, int y1,
         unsigned char *p;
         if (n->canvas_clip_mask && !n->canvas_clip_mask[pixel_index]) continue;
         p = n->canvas_pixels + pixel_index * 4u;
-        double da = p[3] / 255.0, oa = sa + da * (1.0 - sa);
-        if (oa > 0.0) {
-            p[0] = (unsigned char)((sr * sa + p[0] * da * (1.0 - sa)) / oa + 0.5);
-            p[1] = (unsigned char)((sg * sa + p[1] * da * (1.0 - sa)) / oa + 0.5);
-            p[2] = (unsigned char)((sb * sa + p[2] * da * (1.0 - sa)) / oa + 0.5);
-            p[3] = (unsigned char)(oa * 255.0 + 0.5);
+        {
+            double da = p[3] / 255.0;
+            double csr = sr / 255.0, csg = sg / 255.0, csb = sb / 255.0;
+            double cbr = p[0] / 255.0, cbg = p[1] / 255.0, cbb = p[2] / 255.0;
+            double oa = 0.0, cr = 0.0, cg = 0.0, cb = 0.0;
+            switch (js_canvas_comp) {
+            case CWV_COMP_DEST_OUT:
+                oa = da * (1.0 - sa); cr = cbr; cg = cbg; cb = cbb; break;
+            case CWV_COMP_DEST_OVER:
+                oa = da + sa * (1.0 - da);
+                cr = (cbr * da + csr * sa * (1.0 - da)) / (oa > 0.0 ? oa : 1.0);
+                cg = (cbg * da + csg * sa * (1.0 - da)) / (oa > 0.0 ? oa : 1.0);
+                cb = (cbb * da + csb * sa * (1.0 - da)) / (oa > 0.0 ? oa : 1.0);
+                break;
+            case CWV_COMP_SRC_ATOP:
+                oa = da;
+                cr = csr * sa + cbr * (1.0 - sa);
+                cg = csg * sa + cbg * (1.0 - sa);
+                cb = csb * sa + cbb * (1.0 - sa);
+                break;
+            case CWV_COMP_SRC_IN:  oa = sa * da; cr = csr; cg = csg; cb = csb; break;
+            case CWV_COMP_DEST_IN: oa = sa * da; cr = cbr; cg = cbg; cb = cbb; break;
+            case CWV_COMP_XOR:
+                oa = sa * (1.0 - da) + da * (1.0 - sa);
+                cr = (csr * sa * (1.0 - da) + cbr * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                cg = (csg * sa * (1.0 - da) + cbg * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                cb = (csb * sa * (1.0 - da) + cbb * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                break;
+            case CWV_COMP_LIGHTER:
+                oa = sa + da; if (oa > 1.0) oa = 1.0;
+                cr = csr * sa + cbr * da; cg = csg * sa + cbg * da; cb = csb * sa + cbb * da;
+                if (cr > oa) cr = oa; if (cg > oa) cg = oa; if (cb > oa) cb = oa;
+                break;
+            case CWV_COMP_COPY: oa = sa; cr = csr; cg = csg; cb = csb; break;
+            case CWV_COMP_MULTIPLY: case CWV_COMP_SCREEN:
+            case CWV_COMP_OVERLAY:  case CWV_COMP_DARKEN: case CWV_COMP_LIGHTEN: {
+                double br = js_canvas_blend_channel(js_canvas_comp, cbr, csr);
+                double bg = js_canvas_blend_channel(js_canvas_comp, cbg, csg);
+                double bb = js_canvas_blend_channel(js_canvas_comp, cbb, csb);
+                oa = sa + da * (1.0 - sa);
+                cr = (csr * sa * (1.0 - da) + br * sa * da + cbr * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                cg = (csg * sa * (1.0 - da) + bg * sa * da + cbg * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                cb = (csb * sa * (1.0 - da) + bb * sa * da + cbb * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                break;
+            }
+            default: /* source-over */
+                oa = sa + da * (1.0 - sa);
+                cr = (csr * sa + cbr * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                cg = (csg * sa + cbg * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                cb = (csb * sa + cbb * da * (1.0 - sa)) / (oa > 0.0 ? oa : 1.0);
+                break;
+            }
+            if (oa > 0.0) {
+                p[0] = (unsigned char)(cr * 255.0 + 0.5);
+                p[1] = (unsigned char)(cg * 255.0 + 0.5);
+                p[2] = (unsigned char)(cb * 255.0 + 0.5);
+                p[3] = (unsigned char)(oa * 255.0 + 0.5);
+            } else {
+                p[0] = p[1] = p[2] = p[3] = 0;
+            }
         }
     }
 }
@@ -1188,6 +1439,9 @@ static void js_canvas_stroke_dashed_line(CwvNode *n, double ax, double ay,
 }
 
 static duk_ret_t js_canvas_stroke(duk_context *ctx) {
+    js_canvas_load_comp(ctx);
+    js_canvas_load_shadow(ctx);
+    js_canvas_load_filter(ctx);
     CwvNode *n=js_canvas_node(ctx,NULL); int i, end, dash_count=0;
     double width=1.0, dash[64], dash_offset=0.0, miter_limit=10.0;
     int cap=0, join=1;
@@ -1574,17 +1828,88 @@ static int js_canvas_font_scale(duk_context *ctx) {
     return (int)(size / 8.0);
 }
 
+/* CSS px value ("2px" / "0.5px" / "1.5em") for letter/word spacing. */
+static double js_canvas_css_px(const char *v, double em) {
+    char *end = NULL;
+    double n;
+    if (!v) return 0.0;
+    n = strtod(v, &end);
+    if (end == v || !isfinite(n)) return 0.0;
+    while (*end == ' ') end++;
+    if (*end == 'e' || *end == 'm') return n * em;    /* em / rem */
+    return n;                                          /* px / unitless */
+}
+
+static void js_canvas_text_spacing(duk_context *ctx, double *letter, double *word) {
+    *letter = 0.0; *word = 0.0;
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, "letterSpacing");
+    if (duk_is_string(ctx, -1)) *letter = js_canvas_css_px(duk_get_string(ctx, -1), 8.0);
+    duk_get_prop_string(ctx, -2, "wordSpacing");
+    if (duk_is_string(ctx, -1)) *word = js_canvas_css_px(duk_get_string(ctx, -1), 8.0);
+    duk_pop_3(ctx);
+    if (!isfinite(*letter)) *letter = 0.0;
+    if (!isfinite(*word)) *word = 0.0;
+}
+
+/* Advance width: every character is 8 units, plus letterSpacing after each
+ * character and wordSpacing on top of each space (Chrome's model). */
+static double js_canvas_text_width_ex(const char *text, int scale,
+                                      double letter, double word) {
+    size_t len = text ? strlen(text) : 0, i;
+    double w = (double)len * 8.0 * scale + (double)len * letter;
+    for (i = 0; i < len; i++) if (text[i] == ' ') w += word;
+    return w;
+}
+
 static double js_canvas_text_width(const char *text, int scale) {
-    size_t len = text ? strlen(text) : 0;
-    return (double)len * 8.0 * scale;
+    return js_canvas_text_width_ex(text, scale, 0.0, 0.0);
+}
+
+/* Ink extent of a string in the 8x8 bitmap font: first/last row that has a
+ * lit pixel, so the TextMetrics bounding boxes describe what is painted. */
+static void js_canvas_text_ink(const char *text, int *top, int *bottom) {
+    size_t i;
+    int first = 8, last = -1;
+    for (i = 0; text && text[i]; i++) {
+        unsigned char ch = (unsigned char)text[i];
+        int glyph = ch >= 32 && ch <= 126 ? (int)ch - 32 : (int)'?' - 32;
+        int gy;
+        for (gy = 0; gy < 8; gy++) {
+            if (!cwv_font8x8[glyph][gy]) continue;
+            if (gy < first) first = gy;
+            if (gy > last) last = gy;
+        }
+    }
+    *top = first; *bottom = last;
 }
 
 static duk_ret_t js_canvas_measure_text(duk_context *ctx) {
     const char *text = duk_safe_to_string(ctx, 0);
-    int scale = js_canvas_font_scale(ctx);
+    int scale = js_canvas_font_scale(ctx), top = 8, bottom = -1;
+    double letter, word, width, ascent, descent;
+    js_canvas_text_spacing(ctx, &letter, &word);
+    width = js_canvas_text_width_ex(text, scale, letter, word);
+    js_canvas_text_ink(text, &top, &bottom);
+    if (bottom < 0) { top = 0; bottom = 0; }          /* no ink */
+    /* row 7 sits on the alphabetic baseline */
+    ascent  = (double)(7 - top) * scale;
+    descent = (double)(bottom - 7 + 1) * scale;
+    if (ascent  < 0.0) ascent = 0.0;
+    if (descent < 0.0) descent = 0.0;
     duk_push_object(ctx);
-    duk_push_number(ctx, js_canvas_text_width(text, scale));
-    duk_put_prop_string(ctx, -2, "width");
+    duk_push_number(ctx, width);                 duk_put_prop_string(ctx, -2, "width");
+    duk_push_number(ctx, ascent);                duk_put_prop_string(ctx, -2, "actualBoundingBoxAscent");
+    duk_push_number(ctx, descent);               duk_put_prop_string(ctx, -2, "actualBoundingBoxDescent");
+    duk_push_number(ctx, 0.0);                   duk_put_prop_string(ctx, -2, "actualBoundingBoxLeft");
+    duk_push_number(ctx, width);                 duk_put_prop_string(ctx, -2, "actualBoundingBoxRight");
+    duk_push_number(ctx, 7.0 * scale);           duk_put_prop_string(ctx, -2, "fontBoundingBoxAscent");
+    duk_push_number(ctx, 1.0 * scale);           duk_put_prop_string(ctx, -2, "fontBoundingBoxDescent");
+    duk_push_number(ctx, 7.0 * scale);           duk_put_prop_string(ctx, -2, "emHeightAscent");
+    duk_push_number(ctx, 1.0 * scale);           duk_put_prop_string(ctx, -2, "emHeightDescent");
+    duk_push_number(ctx, 0.0);                   duk_put_prop_string(ctx, -2, "alphabeticBaseline");
+    duk_push_number(ctx, 7.0 * scale);           duk_put_prop_string(ctx, -2, "hangingBaseline");
+    duk_push_number(ctx, -1.0 * scale);          duk_put_prop_string(ctx, -2, "ideographicBaseline");
     return 1;
 }
 
@@ -1592,55 +1917,93 @@ static duk_ret_t js_canvas_draw_text(duk_context *ctx, int outline) {
     CwvNode *n = js_canvas_node(ctx, NULL);
     const char *text = duk_safe_to_string(ctx, 0);
     double x = duk_to_number(ctx, 1), y = duk_to_number(ctx, 2);
-    int scale = js_canvas_font_scale(ctx), align = 0, baseline = 0;
-    double width, top, alpha;
+    int scale = js_canvas_font_scale(ctx), baseline = 0;
+    double width, top, alpha, letter, word, maxw = 0.0, k = 1.0, draw_w;
+    int align = 2, rtl = 0;
     size_t ci;
     if (!n || !text || !isfinite(x) || !isfinite(y)) return 0;
-    width = js_canvas_text_width(text, scale);
-    duk_push_this(ctx); duk_get_prop_string(ctx, -1, "textAlign");
+    js_canvas_load_comp(ctx);
+    js_canvas_load_shadow(ctx);
+    js_canvas_load_filter(ctx);
+    js_canvas_text_spacing(ctx, &letter, &word);
+    width = js_canvas_text_width_ex(text, scale, letter, word);
+    if (duk_get_top(ctx) >= 4 && duk_is_number(ctx, 3)) maxw = duk_to_number(ctx, 3);
+    if (isfinite(maxw) && maxw > 0.0 && width > maxw && width > 0.0) k = maxw / width;
+    draw_w = width * k;
+    duk_push_this(ctx);
+    /* Chrome: `start`/`end` follow `direction`, `left`/`right` are physical. */
+    duk_get_prop_string(ctx, -1, "direction");
+    if (duk_is_string(ctx, -1) && !strcmp(duk_get_string(ctx, -1), "rtl")) rtl = 1;
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, -1, "textAlign");
     if (duk_is_string(ctx, -1)) {
         const char *a = duk_get_string(ctx, -1);
-        if (!strcmp(a,"center")) align = 1; else if (!strcmp(a,"right") || !strcmp(a,"end")) align = 2;
+        if (!strcmp(a, "center")) align = 1;
+        else if (!strcmp(a, "right")) align = 2;
+        else if (!strcmp(a, "left")) align = 0;
+        else if (!strcmp(a, "end")) align = rtl ? 0 : 2;
+        else align = rtl ? 2 : 0;              /* start (the default) */
     }
-    duk_pop(ctx); duk_get_prop_string(ctx, -1, "textBaseline");
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, -1, "textBaseline");
     if (duk_is_string(ctx, -1)) {
         const char *b = duk_get_string(ctx, -1);
-        if (!strcmp(b,"top")) baseline = 1; else if (!strcmp(b,"middle")) baseline = 2;
-        else if (!strcmp(b,"bottom")) baseline = 3;
+        if (!strcmp(b, "top")) baseline = 1;
+        else if (!strcmp(b, "middle")) baseline = 2;
+        else if (!strcmp(b, "bottom")) baseline = 3;
+        else if (!strcmp(b, "hanging")) baseline = 4;
+        else if (!strcmp(b, "ideographic")) baseline = 5;
     }
     duk_pop_2(ctx);
-    if (align == 1) x -= width * 0.5; else if (align == 2) x -= width;
-    top = baseline == 1 ? y : baseline == 2 ? y - 4.0*scale : baseline == 3 ? y - 8.0*scale : y - 7.0*scale;
+    if (align == 1) x -= draw_w * 0.5;
+    else if (align == 2) x -= draw_w;
+    /* the bitmap's alphabetic baseline is row 7 of the 8-row cell */
+    switch (baseline) {
+        case 1: case 4: top = y; break;
+        case 2: top = y - 4.0 * scale; break;
+        case 3: case 5: top = y - 8.0 * scale; break;
+        default: top = y - 7.0 * scale; break;
+    }
     alpha = js_canvas_context_alpha(ctx);
-    for (ci = 0; text[ci] && ci < 512; ci++) {
-        unsigned char ch = (unsigned char)text[ci];
-        int glyph = ch >= 32 && ch <= 126 ? (int)ch - 32 : (int)'?' - 32;
-        int gy, gx;
-        for (gy = 0; gy < 8; gy++) {
-            unsigned char bits = cwv_font8x8[glyph][gy];
-            for (gx = 0; gx < 8; gx++) {
-                int on = (bits & (1u << gx)) != 0;
-                int edge = on && (outline ?
-                    !(gx > 0 && (bits & (1u << (gx-1))) &&
-                      gx < 7 && (bits & (1u << (gx+1))) &&
-                      gy > 0 && (cwv_font8x8[glyph][gy-1] & (1u << gx)) &&
-                      gy < 7 && (cwv_font8x8[glyph][gy+1] & (1u << gx))) : 1);
-                if (edge) {
-                    double px = x + (double)ci * 8.0 * scale + gx * scale;
-                    double py = top + gy * scale;
-                    double tx = px, ty = py;
-                    if (js_canvas_transform_point(ctx, &tx, &ty) &&
-                        tx >= -64 && ty >= -64 && tx < n->canvas_width && ty < n->canvas_height) {
-                        int ix = (int)floor(tx), iy = (int)floor(ty);
-                        if (outline) {
-                            unsigned color = js_canvas_context_style_color_at(ctx,"strokeStyle",px,py);
-                            js_canvas_paint_bounds(n,ix,iy,ix+scale,iy+scale,color,alpha);
-                        } else {
-                            js_canvas_paint_style_span(ctx,n,"fillStyle",ix,iy,ix+scale,alpha);
+    {
+        double adv = 0.0;
+        for (ci = 0; text[ci] && ci < 512; ci++) {
+            unsigned char ch = (unsigned char)text[ci];
+            int glyph = ch >= 32 && ch <= 126 ? (int)ch - 32 : (int)'?' - 32;
+            double cell_x = x + adv * k;
+            double cell_w = 8.0 * scale * k;
+            int gy, gx;
+            for (gy = 0; gy < 8; gy++) {
+                unsigned char bits = cwv_font8x8[glyph][gy];
+                for (gx = 0; gx < 8; gx++) {
+                    int on = (bits & (1u << gx)) != 0;
+                    int edge = on && (outline ?
+                        !(gx > 0 && (bits & (1u << (gx-1))) &&
+                          gx < 7 && (bits & (1u << (gx+1))) &&
+                          gy > 0 && (cwv_font8x8[glyph][gy-1] & (1u << gx)) &&
+                          gy < 7 && (cwv_font8x8[glyph][gy+1] & (1u << gx))) : 1);
+                    if (edge) {
+                        double px = cell_x + gx * (cell_w / 8.0);
+                        double py = top + gy * scale;
+                        double pw = cell_w / 8.0, tx = px, ty = py;
+                        if (pw < 1.0) pw = 1.0;
+                        if (js_canvas_transform_point(ctx, &tx, &ty) &&
+                            tx >= -64 && ty >= -64 && tx < n->canvas_width && ty < n->canvas_height) {
+                            int ix = (int)floor(tx), iy = (int)floor(ty);
+                            int iw = (int)ceil(pw);
+                            if (iw < 1) iw = 1;
+                            if (outline) {
+                                unsigned color = js_canvas_context_style_color_at(ctx,"strokeStyle",px,py);
+                                js_canvas_paint_bounds(n,ix,iy,ix+iw,iy+scale,color,alpha);
+                            } else {
+                                js_canvas_paint_style_span(ctx,n,"fillStyle",ix,iy,ix+iw,alpha);
+                            }
                         }
                     }
                 }
             }
+            adv += 8.0 * scale + letter;
+            if (ch == ' ') adv += word;
         }
     }
     n->canvas_dirty = 1;
@@ -1678,11 +2041,30 @@ static duk_ret_t js_canvas_create_radial_gradient(duk_context *ctx) {
     return 1;
 }
 
+/* fill()/fill(path, rule): scanline fill with the CSS fill rule.
+ * Chrome defaults to NONZERO winding (a hole needs an opposite-winding
+ * subpath); fill('evenodd') pairs crossings instead.  Overlapping
+ * same-direction subpaths therefore fill solid, as in Chrome/Firefox -
+ * the previous implementation always paired crossings, which behaved
+ * like evenodd regardless of the requested rule. */
 static duk_ret_t js_canvas_fill(duk_context *ctx) {
-    CwvNode *n=js_canvas_node(ctx,NULL); int y,i,end,min_y,max_y;
+    js_canvas_load_comp(ctx);
+    js_canvas_load_shadow(ctx);
+    js_canvas_load_filter(ctx);
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    CwvCanvasCrossing crossings[CWV_CANVAS_PATH_MAX];
+    const char *rule = "nonzero";
+    int even_odd, nargs = duk_get_top(ctx);
+    int y, i, min_y, max_y;
     double alpha;
-    double intersections[CWV_CANVAS_PATH_MAX];
-    if(!n||n->canvas_path_count<3)return 0;
+    /* fill(path, rule) and fill(rule) are both accepted; a Path2D object
+     * is not supported, so its argument is skipped and the rule honoured. */
+    if (nargs >= 1) {
+        if (duk_is_string(ctx, 0)) rule = duk_get_string(ctx, 0);
+        else if (nargs >= 2 && duk_is_string(ctx, 1)) rule = duk_get_string(ctx, 1);
+    }
+    even_odd = rule && strcmp(rule, "evenodd") == 0;
+    if (!n || n->canvas_path_count < 3) return 0;
     /* Limit scan conversion to the path's vertical bounds rather than
        walking every row of the backing store for small/moving shapes. */
     min_y = n->canvas_height;
@@ -1699,37 +2081,64 @@ static duk_ret_t js_canvas_fill(duk_context *ctx) {
     if (min_y < 0) min_y = 0;
     if (max_y > n->canvas_height) max_y = n->canvas_height;
     if (min_y >= max_y) return 0;
-    alpha=js_canvas_context_alpha(ctx);
-    for(y=min_y;y<max_y;y++) {
-        double scan=y+0.5; int count=0;
-        for(i=0;i<n->canvas_path_count;) {
-            end=js_canvas_path_subpath_end(n,i);
-            if(end-i>=3) {
+    alpha = js_canvas_context_alpha(ctx);
+    for (y = min_y; y < max_y; y++) {
+        double scan = y + 0.5, previous_x = 0.0;
+        int count = 0, winding = 0, parity = 0, have_previous = 0;
+        for (i = 0; i < n->canvas_path_count;) {
+            int end = js_canvas_path_subpath_end(n, i);
+            if (end - i >= 3) {
                 int j;
-                for(j=i;j<end;j++) {
-                    int k=(j+1<end)?j+1:i;
-                    double x1=n->canvas_path[j].x,y1=n->canvas_path[j].y,x2=n->canvas_path[k].x,y2=n->canvas_path[k].y;
-                    if((y1<=scan&&y2>scan)||(y2<=scan&&y1>scan)) {
-                        double x=x1+(scan-y1)*(x2-x1)/(y2-y1);
-                        if(count<CWV_CANVAS_PATH_MAX)intersections[count++]=x;
+                for (j = i; j < end; j++) {
+                    int k = (j + 1 < end) ? j + 1 : i;
+                    double x1 = n->canvas_path[j].x, y1 = n->canvas_path[j].y;
+                    double x2 = n->canvas_path[k].x, y2 = n->canvas_path[k].y;
+                    int direction = 0;
+                    if (y1 <= scan && y2 > scan) direction = 1;
+                    else if (y2 <= scan && y1 > scan) direction = -1;
+                    if (direction && count < CWV_CANVAS_PATH_MAX) {
+                        crossings[count].x = x1 + (scan - y1) * (x2 - x1) / (y2 - y1);
+                        crossings[count].winding = direction;
+                        count++;
                     }
                 }
             }
-            i=end;
+            i = end;
         }
         if (count < 2) continue;
-        qsort(intersections, (size_t)count, sizeof(intersections[0]), js_canvas_compare_double);
-        for(i=0;i+1<count;i+=2) {
-            int x0=(int)floor(intersections[i]),x1=(int)ceil(intersections[i+1]);
-            if (x0 < 0) x0 = 0;
-            if (x1 > n->canvas_width) x1 = n->canvas_width;
-            if (x0 < x1) js_canvas_paint_style_span(ctx,n,"fillStyle",x0,y,x1,alpha);
+        qsort(crossings, (size_t)count, sizeof(crossings[0]), js_canvas_compare_crossing);
+        i = 0;
+        while (i < count) {
+            double current_x = crossings[i].x;
+            int group_winding = 0, group_count = 0;
+            int x0, x1;
+            if (have_previous && (even_odd ? parity != 0 : winding != 0) && current_x > previous_x) {
+                x0 = (int)ceil(previous_x - 0.5);
+                x1 = (int)ceil(current_x - 0.5);
+                if (x0 < 0) x0 = 0;
+                if (x1 > n->canvas_width) x1 = n->canvas_width;
+                if (x0 < x1)
+                    js_canvas_paint_style_span(ctx, n, "fillStyle", x0, y, x1, alpha);
+            }
+            while (i < count && fabs(crossings[i].x - current_x) < 1.0e-9) {
+                group_winding += crossings[i].winding;
+                group_count++;
+                i++;
+            }
+            if (even_odd) parity ^= (group_count & 1);
+            else winding += group_winding;
+            previous_x = current_x;
+            have_previous = 1;
         }
     }
-    n->canvas_dirty=1; return 0;
+    n->canvas_dirty = 1;
+    return 0;
 }
 
 static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
+    js_canvas_load_comp(ctx);
+    js_canvas_load_shadow(ctx);
+    js_canvas_load_filter(ctx);
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_canvas_context_index(ctx);
     double x, y, w, h, x2, y2;
@@ -1788,6 +2197,9 @@ static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
  * keeps their geometry consistent with fillRect/path operations and leaves
  * the caller's current path untouched, as required by Canvas 2D. */
 static duk_ret_t js_canvas_stroke_rect(duk_context *ctx) {
+    js_canvas_load_comp(ctx);
+    js_canvas_load_shadow(ctx);
+    js_canvas_load_filter(ctx);
     CwvNode *n = js_canvas_node(ctx, NULL);
     int old_count, old_has;
     CwvCanvasPathPoint *old_points = NULL;
@@ -1919,6 +2331,9 @@ static duk_ret_t js_canvas_clear_rect(duk_context *ctx) {
  * backing store used by all other Canvas operations; this keeps subsequent
  * fills/strokes correctly layered above the image. */
 static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
+    js_canvas_load_comp(ctx);
+    js_canvas_load_shadow(ctx);
+    js_canvas_load_filter(ctx);
     CwvRenderer *r = js_get_renderer(ctx);
     CwvNode *dst = js_canvas_node(ctx, NULL), *src_node = NULL;
     int src_idx, argc = duk_get_top(ctx), swidth, sheight;
@@ -1926,7 +2341,7 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
     unsigned char *readback = NULL;
     double sx=0, sy=0, sw=0, sh=0, dx=0, dy=0, dw=0, dh=0;
     double m[6], det, minx, miny, maxx, maxy, alpha;
-    int x0,y0,x1,y1,x,y;
+    int x0,y0,x1,y1,x,y,smooth;
     if (!r || !dst || argc < 3 || (argc != 3 && argc != 5 && argc != 9) ||
         !duk_is_object(ctx,0)) return 0;
     duk_get_prop_string(ctx,0,DUK_HIDDEN_SYMBOL("idx"));
@@ -1965,7 +2380,30 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
     if (!isfinite(sx)||!isfinite(sy)||!isfinite(sw)||!isfinite(sh)||
         !isfinite(dx)||!isfinite(dy)||!isfinite(dw)||!isfinite(dh)||
         !isfinite(sx+sw)||!isfinite(sy+sh)||!isfinite(dx+dw)||!isfinite(dy+dh)||
-        sw<=0||sh<=0||dw<=0||dh<=0||sx<0||sy<0||sx+sw>swidth||sy+sh>sheight) {
+        sw<=0||sh<=0||dw<=0||dh<=0) {
+        free(readback); return 0;
+    }
+    /* (86) An out-of-image source rectangle is CLAMPED and the destination
+     * is scaled proportionally, exactly as Chrome/Firefox do.  The old code
+     * rejected the whole draw, so Piskel-style tiles taken from the edge of
+     * an atlas silently disappeared. */
+    if (sx < 0) {
+        double cut = -sx;
+        dx += cut * dw / sw; dw -= cut * dw / sw; sw -= cut; sx = 0;
+    }
+    if (sy < 0) {
+        double cut = -sy;
+        dy += cut * dh / sh; dh -= cut * dh / sh; sh -= cut; sy = 0;
+    }
+    if (sx + sw > (double)swidth) {
+        double cut = sx + sw - (double)swidth;
+        dw -= cut * dw / sw; sw = (double)swidth - sx;
+    }
+    if (sy + sh > (double)sheight) {
+        double cut = sy + sh - (double)sheight;
+        dh -= cut * dh / sh; sh = (double)sheight - sy;
+    }
+    if (sw <= 0.0 || sh <= 0.0 || dw <= 0.0 || dh <= 0.0) {
         free(readback); return 0;
     }
     js_canvas_get_transform(ctx,m);
@@ -1995,6 +2433,10 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
     if(maxy>dst->canvas_height)maxy=dst->canvas_height;
     x0=(int)floor(minx); y0=(int)floor(miny); x1=(int)ceil(maxx); y1=(int)ceil(maxy);
     alpha=js_canvas_context_alpha(ctx);
+    smooth = 1;
+    duk_push_this(ctx); duk_get_prop_string(ctx, -1, "imageSmoothingEnabled");
+    if (duk_is_boolean(ctx, -1)) smooth = duk_get_boolean(ctx, -1);
+    duk_pop_2(ctx);
     for(y=y0;y<y1;y++) for(x=x0;x<x1;x++) {
         double px=x+0.5-m[4], py=y+0.5-m[5];
         double ux=(m[3]*px-m[2]*py)/det;
@@ -2002,6 +2444,40 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
         double u=(ux-dx)/dw, v=(uy-dy)/dh;
         int ix,iy; const unsigned char *p; unsigned color;
         if(u<0||v<0||u>=1||v>=1) continue;
+        if (smooth) {
+            double fx = sx + u * sw - 0.5, fy = sy + v * sh - 0.5;
+            int ix0 = (int)floor(fx), iy0 = (int)floor(fy);
+            double tx = fx - ix0, ty = fy - iy0;
+            double acc[4] = {0,0,0,0}, wsum = 0.0;
+            int oy, ox;
+            for (oy = 0; oy < 2; oy++) for (ox = 0; ox < 2; ox++) {
+                int sxx = ix0 + ox, syy = iy0 + oy;
+                double wgt = (ox ? tx : 1.0 - tx) * (oy ? ty : 1.0 - ty);
+                const unsigned char *sp;
+                double sa2;
+                if (wgt <= 0.0) continue;
+                if (sxx < 0) sxx = 0;
+                if (syy < 0) syy = 0;
+                if (sxx >= swidth) sxx = swidth - 1;
+                if (syy >= sheight) syy = sheight - 1;
+                sp = source_pixels + 4u * ((size_t)syy * swidth + (size_t)sxx);
+                sa2 = (sp[3] / 255.0) * wgt;          /* premultiplied */
+                acc[0] += sp[0] * sa2; acc[1] += sp[1] * sa2; acc[2] += sp[2] * sa2;
+                acc[3] += sa2;
+                wsum += wgt;
+            }
+            if (acc[3] > 0.0001 && wsum > 0.0001) {
+                unsigned rr = (unsigned)(acc[0] / acc[3] + 0.5);
+                unsigned gg = (unsigned)(acc[1] / acc[3] + 0.5);
+                unsigned bb = (unsigned)(acc[2] / acc[3] + 0.5);
+                unsigned aa = (unsigned)((acc[3] / wsum) * 255.0 + 0.5);
+                if (rr > 255) rr = 255; if (gg > 255) gg = 255; if (bb > 255) bb = 255;
+                if (aa > 255) aa = 255;
+                color = rr | (gg << 8) | (bb << 16) | (aa << 24);
+                js_canvas_paint_bounds(dst,x,y,x+1,y+1,color,alpha);
+            }
+            continue;
+        }
         ix=(int)(sx+u*sw); iy=(int)(sy+v*sh);
         if(ix<0||iy<0||ix>=swidth||iy>=sheight) continue;
         p=source_pixels+4u*((size_t)iy*swidth+(size_t)ix);
@@ -2173,6 +2649,338 @@ static duk_ret_t js_canvas_put_image_data(duk_context *ctx) {
     return 0;
 }
 
+
+/* ==========================================================================
+ * (86) Canvas 2D API completion.
+ * arcTo / roundRect / isPointInPath / isPointInStroke / reset /
+ * createConicGradient.  Semantics follow the WHATWG HTML 2D context spec,
+ * i.e. what Chrome and Firefox implement.
+ * ========================================================================*/
+
+/* device-space point -> user space (inverse of the current CTM) */
+static int js_canvas_inverse_point(duk_context *ctx, double *x, double *y) {
+    double m[6], det, dx, dy;
+    js_canvas_get_transform(ctx, m);
+    det = m[0] * m[3] - m[1] * m[2];
+    if (fabs(det) < 1.0e-12) return 0;
+    dx = *x - m[4]; dy = *y - m[5];
+    *x = ( m[3] * dx - m[2] * dy) / det;
+    *y = (-m[1] * dx + m[0] * dy) / det;
+    return isfinite(*x) && isfinite(*y);
+}
+
+/* The path stores device-space points; arcTo needs the current point in the
+ * user space the page draws in, so undo the CTM. */
+static int js_canvas_current_user_point(duk_context *ctx, CwvNode *n,
+                                        double *x, double *y) {
+    if (!n || !n->canvas_path_has_current) return 0;
+    *x = n->canvas_path_x; *y = n->canvas_path_y;
+    return js_canvas_inverse_point(ctx, x, y);
+}
+
+/* Append `steps` samples of an arc (user space) and leave the current point
+ * on its end.  The first sample opens a subpath when `move` is set. */
+static void js_canvas_arc_samples(duk_context *ctx, CwvNode *n,
+                                  double cx, double cy, double r,
+                                  double a0, double a1, int move) {
+    int i, steps = (int)ceil(fabs(a1 - a0) * r / 2.0);
+    if (steps < 4) steps = 4;
+    if (steps > 96) steps = 96;
+    for (i = 0; i <= steps; i++) {
+        double a = a0 + (a1 - a0) * (double)i / (double)steps;
+        (void)js_canvas_path_append(ctx, n, cx + cos(a) * r, cy + sin(a) * r,
+                                    i == 0 && move, 0);
+    }
+}
+
+static duk_ret_t js_canvas_arc_to(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    double x1 = duk_to_number(ctx, 0), y1 = duk_to_number(ctx, 1);
+    double x2 = duk_to_number(ctx, 2), y2 = duk_to_number(ctx, 3);
+    double r  = duk_to_number(ctx, 4);
+    double x0, y0, ux, uy, vx, vy, lu, lv, cos_t, theta, d, cx, cy;
+    double a0, a1, sweep;
+    if (!n) return 0;
+    if (!isfinite(x1) || !isfinite(y1) || !isfinite(x2) || !isfinite(y2) || !isfinite(r))
+        return 0;
+    if (r < 0.0) return duk_error(ctx, DUK_ERR_RANGE_ERROR, "IndexSizeError: negative arcTo radius");
+    if (!js_canvas_current_user_point(ctx, n, &x0, &y0)) {
+        /* no current point: arcTo is a moveTo(x1,y1) per spec */
+        (void)js_canvas_path_append(ctx, n, x1, y1, 1, 0);
+        return 0;
+    }
+    ux = x0 - x1; uy = y0 - y1; vx = x2 - x1; vy = y2 - y1;
+    lu = sqrt(ux * ux + uy * uy); lv = sqrt(vx * vx + vy * vy);
+    if (lu < 1.0e-9 || lv < 1.0e-9 || r < 1.0e-9) {
+        (void)js_canvas_path_append(ctx, n, x1, y1, 0, 0);
+        return 0;
+    }
+    ux /= lu; uy /= lu; vx /= lv; vy /= lv;
+    cos_t = ux * vx + uy * vy;
+    if (cos_t > 1.0) cos_t = 1.0;
+    if (cos_t < -1.0) cos_t = -1.0;
+    theta = acos(cos_t);
+    if (theta < 1.0e-6 || fabs(theta - 3.14159265358979) < 1.0e-6) {
+        /* collinear: the spec falls back to a straight line */
+        (void)js_canvas_path_append(ctx, n, x1, y1, 0, 0);
+        return 0;
+    }
+    d = r / tan(theta * 0.5);              /* tangent distance from P1 */
+    {
+        double t1x = x1 + ux * d, t1y = y1 + uy * d;
+        double t2x = x1 + vx * d, t2y = y1 + vy * d;
+        double wx = ux + vx, wy = uy + vy, lw = sqrt(wx * wx + wy * wy);
+        if (lw < 1.0e-9) { (void)js_canvas_path_append(ctx, n, x1, y1, 0, 0); return 0; }
+        cx = x1 + (wx / lw) * (r / sin(theta * 0.5));
+        cy = y1 + (wy / lw) * (r / sin(theta * 0.5));
+        a0 = atan2(t1y - cy, t1x - cx);
+        a1 = atan2(t2y - cy, t2x - cx);
+        sweep = a1 - a0;
+        while (sweep >  3.14159265358979) sweep -= 2.0 * 3.14159265358979;
+        while (sweep < -3.14159265358979) sweep += 2.0 * 3.14159265358979;
+        (void)js_canvas_path_append(ctx, n, t1x, t1y, 0, 0);
+        js_canvas_arc_samples(ctx, n, cx, cy, r, a0, a0 + sweep, 0);
+    }
+    return 0;
+}
+
+/* roundRect(x, y, w, h [, radii]) - radii: number | [tl, tr, br, bl] */
+static duk_ret_t js_canvas_round_rect(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    double x = duk_to_number(ctx, 0), y = duk_to_number(ctx, 1);
+    double w = duk_to_number(ctx, 2), h = duk_to_number(ctx, 3);
+    double r[4] = {0.0, 0.0, 0.0, 0.0};
+    if (!n) return 0;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h)) return 0;
+    if (duk_is_number(ctx, 4)) {
+        r[0] = r[1] = r[2] = r[3] = duk_to_number(ctx, 4);
+    } else if (duk_is_object(ctx, 4)) {
+        duk_size_t len = 0;
+        duk_get_prop_string(ctx, 4, "length");
+        len = (duk_size_t)duk_get_number_default(ctx, -1, 0);
+        duk_pop(ctx);
+        {
+            int i, cnt = (int)len;
+            if (cnt > 4) cnt = 4;
+            for (i = 0; i < cnt; i++) {
+                duk_get_prop_index(ctx, 4, (duk_uarridx_t)i);
+                r[i] = duk_get_number_default(ctx, -1, 0.0);
+                duk_pop(ctx);
+            }
+            if (cnt == 1) { r[1] = r[2] = r[3] = r[0]; }
+            else if (cnt == 2) { r[2] = r[0]; r[3] = r[1]; }
+            else if (cnt == 3) { r[3] = r[1]; }
+        }
+    }
+    if (r[0] < 0 || r[1] < 0 || r[2] < 0 || r[3] < 0)
+        return duk_error(ctx, DUK_ERR_RANGE_ERROR, "IndexSizeError: negative roundRect radius");
+    if (w < 0) { x += w; w = -w; }
+    if (h < 0) { y += h; h = -h; }
+    {   /* radii are clamped like CSS: no corner may exceed half the side */
+        double lim = (w < h ? w : h) * 0.5;
+        int i;
+        for (i = 0; i < 4; i++) if (r[i] > lim) r[i] = lim;
+    }
+    (void)js_canvas_path_append(ctx, n, x + r[0], y, 1, 0);
+    (void)js_canvas_path_append(ctx, n, x + w - r[1], y, 0, 0);
+    if (r[1] > 0) js_canvas_arc_samples(ctx, n, x + w - r[1], y + r[1], r[1], -1.5707963, 0.0, 0);
+    (void)js_canvas_path_append(ctx, n, x + w, y + h - r[2], 0, 0);
+    if (r[2] > 0) js_canvas_arc_samples(ctx, n, x + w - r[2], y + h - r[2], r[2], 0.0, 1.5707963, 0);
+    (void)js_canvas_path_append(ctx, n, x + r[3], y + h, 0, 0);
+    if (r[3] > 0) js_canvas_arc_samples(ctx, n, x + r[3], y + h - r[3], r[3], 1.5707963, 3.1415926, 0);
+    (void)js_canvas_path_append(ctx, n, x, y + r[0], 0, 0);
+    if (r[0] > 0) js_canvas_arc_samples(ctx, n, x + r[0], y + r[0], r[0], 3.1415926, 4.7123889, 0);
+    n->canvas_path_has_current = 1;
+    n->canvas_path_start_x = x + r[0];
+    n->canvas_path_start_y = y;
+    return 0;
+}
+
+/* Shared hit test over the current path (device space, crossings at y). */
+static int js_canvas_path_contains(CwvNode *n, double px, double py, int even_odd) {
+    CwvCanvasCrossing crossings[CWV_CANVAS_PATH_MAX];
+    int i, count = 0, winding = 0, parity = 0, inside = 0;
+    double scan = py + 0.5;
+    if (!n || !n->canvas_path_count) return 0;
+    for (i = 0; i < n->canvas_path_count;) {
+        int end = js_canvas_path_subpath_end(n, i), j;
+        if (end - i >= 2) for (j = i; j < end; j++) {
+            int k = (j + 1 < end) ? j + 1 : i;
+            double x1 = n->canvas_path[j].x, y1 = n->canvas_path[j].y;
+            double x2 = n->canvas_path[k].x, y2 = n->canvas_path[k].y;
+            int dir = 0;
+            if (y1 <= scan && y2 > scan) dir = 1;
+            else if (y2 <= scan && y1 > scan) dir = -1;
+            if (dir && count < CWV_CANVAS_PATH_MAX) {
+                crossings[count].x = x1 + (scan - y1) * (x2 - x1) / (y2 - y1);
+                crossings[count].winding = dir;
+                count++;
+            }
+        }
+        i = end;
+    }
+    if (!count) return 0;
+    qsort(crossings, (size_t)count, sizeof(crossings[0]), js_canvas_compare_crossing);
+    for (i = 0; i < count; i++) {
+        winding += crossings[i].winding;
+        parity ^= 1;
+        if (i + 1 < count) {
+            int hit = even_odd ? parity : (winding != 0);
+            if (hit && px >= crossings[i].x && px < crossings[i + 1].x) inside = 1;
+        }
+    }
+    return inside;
+}
+
+static duk_ret_t js_canvas_is_point_in_path(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    double x, y;
+    const char *rule;
+    int even_odd;
+    if (!n) { duk_push_false(ctx); return 1; }
+    /* fill()/isPointInPath(path, x, y) forms: skip a leading path object */
+    if (duk_is_object(ctx, 0) && !duk_is_string(ctx, 0)) {
+        x = duk_to_number(ctx, 1); y = duk_to_number(ctx, 2);
+        rule = duk_is_string(ctx, 3) ? duk_get_string(ctx, 3) : "nonzero";
+    } else {
+        x = duk_to_number(ctx, 0); y = duk_to_number(ctx, 1);
+        rule = duk_is_string(ctx, 2) ? duk_get_string(ctx, 2) : "nonzero";
+    }
+    if (!js_canvas_transform_point(ctx, &x, &y)) { duk_push_false(ctx); return 1; }
+    even_odd = rule && !strcmp(rule, "evenodd");
+    duk_push_boolean(ctx, js_canvas_path_contains(n, x, y, even_odd));
+    return 1;
+}
+
+/* distance from p to segment ab */
+static double js_canvas_seg_dist(double px, double py, double ax, double ay,
+                                 double bx, double by) {
+    double vx = bx - ax, vy = by - ay, wx = px - ax, wy = py - ay;
+    double len2 = vx * vx + vy * vy, t = 0.0;
+    if (len2 > 1.0e-12) {
+        t = (wx * vx + wy * vy) / len2;
+        if (t < 0.0) t = 0.0;
+        if (t > 1.0) t = 1.0;
+    }
+    wx = px - (ax + vx * t); wy = py - (ay + vy * t);
+    return sqrt(wx * wx + wy * wy);
+}
+
+static duk_ret_t js_canvas_is_point_in_stroke(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    double x, y, m[6], half, scale;
+    if (!n) { duk_push_false(ctx); return 1; }
+    if (duk_is_object(ctx, 0) && !duk_is_string(ctx, 0)) {
+        x = duk_to_number(ctx, 1); y = duk_to_number(ctx, 2);
+    } else {
+        x = duk_to_number(ctx, 0); y = duk_to_number(ctx, 1);
+    }
+    if (!js_canvas_transform_point(ctx, &x, &y)) { duk_push_false(ctx); return 1; }
+    duk_push_this(ctx); duk_get_prop_string(ctx, -1, "lineWidth");
+    half = duk_get_number_default(ctx, -1, 1.0) * 0.5;
+    duk_pop_2(ctx);
+    if (!isfinite(half) || half <= 0.0) half = 0.5;
+    js_canvas_get_transform(ctx, m);
+    scale = sqrt(fabs(m[0] * m[3] - m[1] * m[2]));
+    if (scale < 1.0e-6) scale = 1.0;
+    half *= scale;
+    {
+        int i;
+        for (i = 0; i < n->canvas_path_count;) {
+            int end = js_canvas_path_subpath_end(n, i), j;
+            if (end - i >= 2) for (j = i; j < end; j++) {
+                int k = (j + 1 < end) ? j + 1 : i;
+                if (js_canvas_seg_dist(x, y, n->canvas_path[j].x, n->canvas_path[j].y,
+                                       n->canvas_path[k].x, n->canvas_path[k].y) <= half) {
+                    duk_push_true(ctx); return 1;
+                }
+            }
+            i = end;
+        }
+    }
+    duk_push_false(ctx);
+    return 1;
+}
+
+/* reset(): back to the default drawing state (the spec's "reset the
+ * rendering context"), including the path and the clip region. */
+static duk_ret_t js_canvas_reset(duk_context *ctx) {
+    CwvNode *n = js_canvas_node(ctx, NULL);
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_canvas_context_index(ctx);
+    duk_push_this(ctx);
+    duk_push_string(ctx, "#000000"); duk_put_prop_string(ctx, -2, "fillStyle");
+    duk_push_string(ctx, "#000000"); duk_put_prop_string(ctx, -2, "strokeStyle");
+    duk_push_string(ctx, "10px sans-serif"); duk_put_prop_string(ctx, -2, "font");
+    duk_push_string(ctx, "start"); duk_put_prop_string(ctx, -2, "textAlign");
+    duk_push_string(ctx, "alphabetic"); duk_put_prop_string(ctx, -2, "textBaseline");
+    duk_push_string(ctx, "ltr"); duk_put_prop_string(ctx, -2, "direction");
+    duk_push_number(ctx, 1.0); duk_put_prop_string(ctx, -2, "globalAlpha");
+    duk_push_string(ctx, "source-over"); duk_put_prop_string(ctx, -2, "globalCompositeOperation");
+    duk_push_number(ctx, 1.0); duk_put_prop_string(ctx, -2, "lineWidth");
+    duk_push_string(ctx, "butt"); duk_put_prop_string(ctx, -2, "lineCap");
+    duk_push_string(ctx, "miter"); duk_put_prop_string(ctx, -2, "lineJoin");
+    duk_push_number(ctx, 10.0); duk_put_prop_string(ctx, -2, "miterLimit");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "lineDashOffset");
+    duk_push_boolean(ctx, 1); duk_put_prop_string(ctx, -2, "imageSmoothingEnabled");
+    duk_push_string(ctx, "low"); duk_put_prop_string(ctx, -2, "imageSmoothingQuality");
+    duk_push_string(ctx, "rgba(0,0,0,0)"); duk_put_prop_string(ctx, -2, "shadowColor");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowBlur");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowOffsetX");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowOffsetY");
+    duk_push_string(ctx, "none"); duk_put_prop_string(ctx, -2, "filter");
+    duk_push_string(ctx, "ltr"); duk_put_prop_string(ctx, -2, "direction");
+    duk_push_string(ctx, "0px"); duk_put_prop_string(ctx, -2, "letterSpacing");
+    duk_push_string(ctx, "0px"); duk_put_prop_string(ctx, -2, "wordSpacing");
+    duk_push_string(ctx, "auto"); duk_put_prop_string(ctx, -2, "fontKerning");
+    duk_push_string(ctx, "normal"); duk_put_prop_string(ctx, -2, "fontStretch");
+    duk_push_string(ctx, "normal"); duk_put_prop_string(ctx, -2, "fontVariantCaps");
+    duk_push_string(ctx, "auto"); duk_put_prop_string(ctx, -2, "textRendering");
+    duk_push_string(ctx, "rgba(0,0,0,0)"); duk_put_prop_string(ctx, -2, "shadowColor");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowBlur");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowOffsetX");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowOffsetY");
+    duk_push_string(ctx, "none"); duk_put_prop_string(ctx, -2, "filter");
+    duk_push_boolean(ctx, 1); duk_put_prop_string(ctx, -2, "imageSmoothingEnabled");
+    duk_push_string(ctx, "low"); duk_put_prop_string(ctx, -2, "imageSmoothingQuality");
+    duk_push_string(ctx, "0px"); duk_put_prop_string(ctx, -2, "letterSpacing");
+    duk_push_string(ctx, "0px"); duk_put_prop_string(ctx, -2, "wordSpacing");
+    duk_push_array(ctx); duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
+    { const double identity[6] = {1.0,0.0,0.0,1.0,0.0,0.0};
+      duk_push_array(ctx);
+      for (int ti=0; ti<6; ti++) { duk_push_number(ctx, identity[ti]); duk_put_prop_index(ctx, -2, (duk_uarridx_t)ti); }
+      duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_transform")); }
+    duk_pop(ctx);
+    if (n) {
+        n->canvas_path_count = 0;
+        n->canvas_path_has_current = 0;
+        n->canvas_path_start_x = n->canvas_path_start_y = 0.0;
+        n->canvas_path_x = n->canvas_path_y = 0.0;
+    }
+    if (r && idx >= 0 && idx < r->node_count) {
+        CwvNode *node = &r->nodes[idx];
+        if (node->canvas_clip_mask) { free(node->canvas_clip_mask); node->canvas_clip_mask = NULL; }
+    }
+    return 0;
+}
+
+static duk_ret_t js_canvas_create_conic_gradient(duk_context *ctx) {
+    double start = duk_to_number(ctx, 0);
+    double x = duk_to_number(ctx, 1), y = duk_to_number(ctx, 2);
+    if (!isfinite(start) || !isfinite(x) || !isfinite(y)) return DUK_RET_RANGE_ERROR;
+    duk_push_object(ctx);
+    duk_push_string(ctx, "conic"); duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("kind"));
+    duk_push_array(ctx);
+    duk_push_number(ctx, start); duk_put_prop_index(ctx, -2, 0);
+    duk_push_number(ctx, x);     duk_put_prop_index(ctx, -2, 1);
+    duk_push_number(ctx, y);     duk_put_prop_index(ctx, -2, 2);
+    duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("coords"));
+    duk_push_array(ctx); duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("stops"));
+    duk_push_c_function(ctx, js_canvas_gradient_add_color_stop, 2);
+    duk_put_prop_string(ctx, -2, "addColorStop");
+    return 1;
+}
+
 static const JsFn JS_CANVAS_METHODS[] = {
     { "drawImage", js_canvas_draw_image },
     { "createPattern", js_canvas_create_pattern },
@@ -2201,6 +3009,12 @@ static const JsFn JS_CANVAS_METHODS[] = {
     { "quadraticCurveTo", js_canvas_quadratic_curve_to },
     { "bezierCurveTo", js_canvas_bezier_curve_to },
     { "arc", js_canvas_arc },
+    { "arcTo", js_canvas_arc_to },
+    { "roundRect", js_canvas_round_rect },
+    { "isPointInPath", js_canvas_is_point_in_path },
+    { "isPointInStroke", js_canvas_is_point_in_stroke },
+    { "reset", js_canvas_reset },
+    { "createConicGradient", js_canvas_create_conic_gradient },
     { "ellipse", js_canvas_ellipse },
     { "fill", js_canvas_fill },
     { "stroke", js_canvas_stroke },
@@ -2344,11 +3158,30 @@ static duk_ret_t js_el_get_context(duk_context *ctx) {
     duk_push_string(ctx, "miter"); duk_put_prop_string(ctx, -2, "lineJoin");
     duk_push_number(ctx, 10.0); duk_put_prop_string(ctx, -2, "miterLimit");
     duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "lineDashOffset");
+    /* (86) the full Chrome state surface, present from the first getContext */
+    duk_push_string(ctx, "ltr"); duk_put_prop_string(ctx, -2, "direction");
+    duk_push_string(ctx, "source-over"); duk_put_prop_string(ctx, -2, "globalCompositeOperation");
+    duk_push_boolean(ctx, 1); duk_put_prop_string(ctx, -2, "imageSmoothingEnabled");
+    duk_push_string(ctx, "low"); duk_put_prop_string(ctx, -2, "imageSmoothingQuality");
+    duk_push_string(ctx, "rgba(0,0,0,0)"); duk_put_prop_string(ctx, -2, "shadowColor");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowBlur");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowOffsetX");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "shadowOffsetY");
+    duk_push_string(ctx, "none"); duk_put_prop_string(ctx, -2, "filter");
+    duk_push_string(ctx, "0px"); duk_put_prop_string(ctx, -2, "letterSpacing");
+    duk_push_string(ctx, "0px"); duk_put_prop_string(ctx, -2, "wordSpacing");
+    duk_push_string(ctx, "auto"); duk_put_prop_string(ctx, -2, "fontKerning");
+    duk_push_string(ctx, "normal"); duk_put_prop_string(ctx, -2, "fontStretch");
+    duk_push_string(ctx, "normal"); duk_put_prop_string(ctx, -2, "fontVariantCaps");
+    duk_push_string(ctx, "auto"); duk_put_prop_string(ctx, -2, "textRendering");
     duk_push_array(ctx); duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_line_dash"));
     { const double identity[6] = {1.0,0.0,0.0,1.0,0.0,0.0};
       duk_push_array(ctx);
       for (int ti=0; ti<6; ti++) { duk_push_number(ctx, identity[ti]); duk_put_prop_index(ctx, -2, (duk_uarridx_t)ti); }
       duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("canvas_transform")); }
+    /* ctx.canvas (Chrome/Firefox) points back at the owning element. */
+    duk_push_this(ctx);
+    duk_put_prop_string(ctx, -2, "canvas");
     js_register(ctx, JS_CANVAS_METHODS,
                 sizeof(JS_CANVAS_METHODS) / sizeof(JS_CANVAS_METHODS[0]));
     duk_push_global_stash(ctx);
@@ -2767,12 +3600,204 @@ static const JsFn JS_DOCUMENT_METHODS[] = {
     { "location",           NULL },   /* replaced by the location object below */
 };
 
+
+/* ==========================================================================
+ * (86) canvas.toDataURL() / toBlob()
+ *
+ * A real PNG encoder (8-bit RGBA, filter 0, stored DEFLATE blocks) so an
+ * editor like Piskel Sharp can export artwork without a browser.  Stored
+ * blocks keep the encoder tiny and allocation-free; the trade is size, which
+ * is fine for one-shot exports.
+ * ========================================================================*/
+static unsigned long js_png_crc_table[256];
+static int js_png_crc_ready = 0;
+
+static void js_png_crc_init(void) {
+    unsigned long c;
+    int n, k;
+    if (js_png_crc_ready) return;
+    for (n = 0; n < 256; n++) {
+        c = (unsigned long)n;
+        for (k = 0; k < 8; k++) c = (c & 1) ? 0xedb88320UL ^ (c >> 1) : c >> 1;
+        js_png_crc_table[n] = c;
+    }
+    js_png_crc_ready = 1;
+}
+
+static unsigned js_png_crc(const unsigned char *buf, size_t len, unsigned crc) {
+    size_t i;
+    for (i = 0; i < len; i++) crc = js_png_crc_table[(crc ^ buf[i]) & 0xffu] ^ (crc >> 8);
+    return crc;
+}
+
+static unsigned js_png_adler(const unsigned char *buf, size_t len) {
+    unsigned a = 1, b = 0;
+    size_t i;
+    for (i = 0; i < len; i++) { a = (a + buf[i]) % 65521u; b = (b + a) % 65521u; }
+    return (b << 16) | a;
+}
+
+static void js_png_put32(unsigned char *p, unsigned v) {
+    p[0] = (unsigned char)(v >> 24); p[1] = (unsigned char)(v >> 16);
+    p[2] = (unsigned char)(v >> 8);  p[3] = (unsigned char)v;
+}
+
+/* Build a PNG in `out` (malloc'd).  Returns the byte count or 0. */
+static size_t js_png_encode(const unsigned char *rgba, int width, int height,
+                            unsigned char **out) {
+    size_t row = (size_t)width * 4u + 1u;
+    size_t raw = row * (size_t)height;
+    size_t blocks = (raw + 65534u) / 65535u;
+    size_t idat = 2u + raw + blocks * 5u + 4u;         /* zlib + stored blocks */
+    size_t total = 8u + (12u + 13u) + (12u + idat) + 12u;
+    unsigned char *buf = (unsigned char *)malloc(total);
+    unsigned char *p;
+    unsigned crc;
+    size_t y, off = 0, left;
+    if (!buf) return 0;
+    js_png_crc_init();
+    memcpy(buf, "\x89PNG\r\n\x1a\n", 8);
+    p = buf + 8;
+    js_png_put32(p, 13); js_png_put32(p + 4, 0x49484452u); /* IHDR */
+    js_png_put32(p + 8, (unsigned)width);
+    js_png_put32(p + 12, (unsigned)height);
+    p[16] = 8; p[17] = 6; p[18] = 0; p[19] = 0; p[20] = 0;
+    crc = js_png_crc(p + 4, 17, 0xffffffffu) ^ 0xffffffffu;
+    js_png_put32(p + 21, crc);
+    off = 8u + 12u + 13u;
+    p = buf + off;
+    js_png_put32(p, (unsigned)idat);
+    js_png_put32(p + 4, 0x49444154u);                  /* IDAT */
+    p += 8;
+    p[0] = 0x78; p[1] = 0x01; p += 2;                  /* zlib, no dict */
+    /* stored deflate blocks over the filtered scanlines */
+    left = raw;
+    {
+        size_t src = 0;
+        while (left > 0) {
+            size_t n = left > 65535u ? 65535u : left;
+            p[0] = (unsigned char)(left == n ? 1 : 0);
+            p[1] = (unsigned char)(n & 0xffu);
+            p[2] = (unsigned char)(n >> 8);
+            p[3] = (unsigned char)(~n & 0xffu);
+            p[4] = (unsigned char)((~n >> 8) & 0xffu);
+            p += 5;
+            /* the filtered stream is produced on the fly */
+            {
+                size_t i;
+                for (i = 0; i < n; i++, src++) {
+                    size_t ry = src / row, rx = src % row;
+                    if (rx == 0) *p++ = 0;             /* filter type: none */
+                    else *p++ = rgba[(ry * (size_t)width + (rx - 1) / 4u) * 4u + ((rx - 1) % 4u)];
+                }
+            }
+            left -= n;
+        }
+    }
+    {
+        unsigned ad = js_png_adler(p - raw, raw);
+        p[0] = (unsigned char)(ad >> 24); p[1] = (unsigned char)(ad >> 16);
+        p[2] = (unsigned char)(ad >> 8);  p[3] = (unsigned char)ad;
+        p += 4;
+    }
+    crc = js_png_crc(buf + off + 4, (size_t)(p - (buf + off + 8)) + 4u, 0xffffffffu) ^ 0xffffffffu;
+    js_png_put32(p, crc);
+    p += 4;
+    js_png_put32(p, 0); js_png_put32(p + 4, 0x49454e44u);   /* IEND */
+    js_png_put32(p + 8, 0xae426082u);
+    p += 12;
+    *out = buf;
+    return (size_t)(p - buf);
+}
+
+static char *js_base64(const unsigned char *data, size_t len, size_t *out_len) {
+    static const char tbl[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    size_t i, n = (len + 2u) / 3u * 4u;
+    char *out = (char *)malloc(n + 1u);
+    char *q = out;
+    if (!out) return NULL;
+    for (i = 0; i < len; i += 3) {
+        unsigned v = (unsigned)data[i] << 16;
+        if (i + 1 < len) v |= (unsigned)data[i + 1] << 8;
+        if (i + 2 < len) v |= data[i + 2];
+        *q++ = tbl[(v >> 18) & 63];
+        *q++ = tbl[(v >> 12) & 63];
+        *q++ = (i + 1 < len) ? tbl[(v >> 6) & 63] : '=';
+        *q++ = (i + 2 < len) ? tbl[v & 63] : '=';
+    }
+    *q = 0;
+    if (out_len) *out_len = n;
+    return out;
+}
+
+static CwvNode *js_canvas_element_node(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    if (!r || idx < 0 || idx >= r->node_count || !r->nodes[idx].is_canvas) return NULL;
+    if (!js_canvas_ensure(&r->nodes[idx])) return NULL;
+    return &r->nodes[idx];
+}
+
+static duk_ret_t js_el_to_data_url(duk_context *ctx) {
+    CwvNode *n = js_canvas_element_node(ctx);
+    const char *type = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "image/png";
+    unsigned char *png = NULL;
+    size_t bytes, b64len = 0;
+    char *b64;
+    if (!n || !n->canvas_pixels || n->canvas_width <= 0 || n->canvas_height <= 0 ||
+        (size_t)n->canvas_width * (size_t)n->canvas_height > 4u * 1024u * 1024u) {
+        duk_push_string(ctx, "data:,");
+        return 1;
+    }
+    if (type && strcmp(type, "image/png") && strcmp(type, "")) {
+        duk_push_string(ctx, "data:,");      /* only PNG is encoded natively */
+        return 1;
+    }
+    bytes = js_png_encode(n->canvas_pixels, n->canvas_width, n->canvas_height, &png);
+    if (!bytes) { duk_push_string(ctx, "data:,"); return 1; }
+    b64 = js_base64(png, bytes, &b64len);
+    free(png);
+    if (!b64) { duk_push_string(ctx, "data:,"); return 1; }
+    {
+        size_t need = 22u + b64len + 1u;
+        char *url = (char *)malloc(need);
+        if (!url) { free(b64); duk_push_string(ctx, "data:,"); return 1; }
+        snprintf(url, need, "data:image/png;base64,%s", b64);
+        free(b64);
+        duk_push_string(ctx, url);
+        free(url);
+    }
+    return 1;
+}
+
+static duk_ret_t js_el_to_blob(duk_context *ctx) {
+    CwvNode *n = js_canvas_element_node(ctx);
+    unsigned char *png = NULL;
+    size_t bytes = 0;
+    if (n && n->canvas_pixels)
+        bytes = js_png_encode(n->canvas_pixels, n->canvas_width, n->canvas_height, &png);
+    free(png);
+    duk_push_object(ctx);
+    duk_push_number(ctx, (double)bytes); duk_put_prop_string(ctx, -2, "size");
+    duk_push_string(ctx, "image/png");   duk_put_prop_string(ctx, -2, "type");
+    if (duk_is_function(ctx, 0)) {
+        duk_dup(ctx, -1);
+        if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) duk_pop(ctx);
+    } else {
+        duk_pop(ctx);
+    }
+    duk_push_null(ctx);
+    return 1;
+}
+
 static const JsFn JS_ELEMENT_METHODS[] = {
     { "addEventListener",    js_el_add_event_listener },
     { "closest",             js_el_closest },
     { "matches",             js_el_matches },
     { "getContext",          js_el_get_context },
     { "removeEventListener", js_el_remove_event_listener },
+    { "toDataURL",           js_el_to_data_url },
+    { "toBlob",              js_el_to_blob },
 };
 
 static const JsFn JS_GLOBAL_METHODS[] = {

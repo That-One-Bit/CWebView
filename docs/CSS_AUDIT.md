@@ -69,9 +69,17 @@ need following siblings are evaluated after the HTML tree is complete.
 - `white-space: pre-wrap` and `pre-line` no longer collapse into `pre`; they wrap and normalize/preserve whitespace according to their supported semantics.
 - Shorthand margin/padding percentages and longhand margin/padding/height/min/max lengths now use viewport-axis approximations instead of interpreting a percentage's numeric part as pixels. `box-sizing` now defaults to CSS `content-box`, with `border-box` as an explicit opt-in. This is still a known approximation for nested containing blocks, not exact CSS percentage resolution.
 
+## At-rules (86)
+
+`@media` and `@supports` are evaluated while the sheet is parsed; before this change the prelude text became a selector that never matched and inner rules leaked into the global sheet.
+
+- `@media` supports comma-separated alternatives, `and` chains, `screen`/`all`/`only` (and rejects `print` and other media types), and the features `min-width`, `max-width`, `min-height`, `max-height`, `width`, `height` and `orientation`, in `px` or `em`/`rem` (16px per em). Unknown features evaluate false, as in a browser.
+- `@supports` is a property-level test: `(prop: value)` is true when `prop` is in the property registry, with `not` inversion. Value-level support (for example `display: grid`) is therefore reported as supported because `display` is registered, even though the value is not honoured.
+- `@font-face`, `@keyframes`, `@page` and unknown at-rules are skipped as a whole block, and `@import` statements are consumed through their semicolon.
+
 ## Explicitly not claimed as supported
 
-Flexbox, CSS Grid, sticky scroll positioning, gradients, multiple background layers, `calc()`, custom properties/variables, `@supports`, `@media` layout semantics, transforms, pseudo-elements, full font-weight ranges, `text-align: justify`, logical margin/padding properties, per-side borders, and full browser line-breaking/Unicode shaping are outside the registered property subset or remain incomplete. They should not be described as Chrome-compatible features.
+Flexbox, CSS Grid, sticky scroll positioning, gradients, multiple background layers, `calc()`, custom properties/variables, transforms, pseudo-elements, full font-weight ranges, `text-align: justify`, logical margin/padding properties, per-side borders, and full browser line-breaking/Unicode shaping are outside the registered property subset or remain incomplete. They should not be described as Chrome-compatible features.
 
 
 ## Attribute selector storage

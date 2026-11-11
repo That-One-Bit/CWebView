@@ -349,6 +349,119 @@ int main(int argc, char **argv) {
             }
         }
     }
+    /* ---- (86) Chrome/Firefox parity cases ---------------------------- */
+    {
+        static const char *ids[] = { "parity-nz", "parity-eo", "parity-state",
+                                     "parity-pid", "parity-throw", "parity-clip9" };
+        int idx[6], k;
+        for (k = 0; k < 6; k++) {
+            idx[k] = -1;
+            for (i = 0; i < r->node_count; i++)
+                if (!strcmp(r->nodes[i].id, ids[k])) { idx[k] = i; break; }
+            if (idx[k] < 0 || !r->nodes[idx[k]].canvas_pixels) break;
+        }
+        /* The secondary fixture (webmanifest) has no parity surfaces. */
+        if (k < 6) { printf("note: parity surfaces absent (id=%s)\n", ids[k]); goto parity_done; }
+        {
+            CwvNode *nz = &r->nodes[idx[0]], *eo = &r->nodes[idx[1]];
+            const unsigned char *nz_px = nz->canvas_pixels + ((size_t)12 * nz->canvas_width + 12u) * 4u;
+            const unsigned char *eo_px = eo->canvas_pixels + ((size_t)12 * eo->canvas_width + 12u) * 4u;
+            /* nonzero: overlap of two same-direction rects is filled */
+            if (nz_px[2] < 250 || nz_px[3] != 255) {
+                printf("FAIL: default fill rule is not nonzero (%u,%u,%u,%u)\n",
+                       nz_px[0], nz_px[1], nz_px[2], nz_px[3]);
+                return 1;
+            }
+            /* evenodd: the same overlap is a hole */
+            if (eo_px[2] > 4 || eo_px[3] != 0) {
+                printf("FAIL: fill('evenodd') did not leave a hole (%u,%u,%u,%u)\n",
+                       eo_px[0], eo_px[1], eo_px[2], eo_px[3]);
+                return 1;
+            }
+        }
+        {
+            CwvNode *st = &r->nodes[idx[2]];
+            const unsigned char *restored = st->canvas_pixels + ((size_t)1 * st->canvas_width + 1u) * 4u;
+            const unsigned char *moved = st->canvas_pixels + ((size_t)1 * st->canvas_width + 21u) * 4u;
+            if (restored[0] < 250 || restored[3] != 255) {
+                printf("FAIL: restore() did not restore the transform (%u,%u,%u,%u)\n",
+                       restored[0], restored[1], restored[2], restored[3]);
+                return 1;
+            }
+            if (moved[3] != 0) { puts("FAIL: restored fill landed at the un-restored transform"); return 1; }
+        }
+        {
+            CwvNode *pd = &r->nodes[idx[3]];
+            const unsigned char *at_origin = pd->canvas_pixels + ((size_t)0 * pd->canvas_width + 0u) * 4u;
+            const unsigned char *at_transform = pd->canvas_pixels + ((size_t)4 * pd->canvas_width + 20u) * 4u;
+            if (at_origin[0] < 250 || at_origin[3] != 255) {
+                printf("FAIL: putImageData did not ignore the transform (%u,%u,%u,%u)\n",
+                       at_origin[0], at_origin[1], at_origin[2], at_origin[3]);
+                return 1;
+            }
+            if (at_transform[3] != 0) { puts("FAIL: putImageData was position-shifted by the transform"); return 1; }
+        }
+        {
+            CwvNode *th = &r->nodes[idx[4]];
+            const unsigned char *px = th->canvas_pixels + ((size_t)1 * th->canvas_width + 1u) * 4u;
+            if (!(px[1] > 200 && px[0] < 40)) {
+                printf("FAIL: negative arc radius did not throw (%u,%u,%u,%u)\n",
+                       px[0], px[1], px[2], px[3]);
+                return 1;
+            }
+        }
+        {
+            CwvNode *c9 = &r->nodes[idx[5]];
+            const unsigned char *px = c9->canvas_pixels + ((size_t)2 * c9->canvas_width + 2u) * 4u;
+            if (px[3] == 0) { puts("FAIL: 9-arg drawImage with an off-image source rect drew nothing"); return 1; }
+        }
+    }
+parity_done:;
+    /* ---- (86) full API surface ------------------------------------- */
+    {
+        int api = -1, erase = -1, text = -1;
+        for (i = 0; i < r->node_count; i++) {
+            if (!strcmp(r->nodes[i].id, "api-check")) api = i;
+            if (!strcmp(r->nodes[i].id, "api-erase")) erase = i;
+            if (!strcmp(r->nodes[i].id, "api-text")) text = i;
+        }
+        if (api >= 0) {
+            const unsigned char *px = r->nodes[api].canvas_pixels;
+            if (!px) { puts("FAIL: api-check canvas has no backing store"); return 1; }
+            if (!(px[1] > 200 && px[0] < 60)) {
+                char console[4096];
+                js_console_dump(r, console, sizeof(console));
+                printf("FAIL: Canvas2D API surface check failed (pixel %u,%u,%u)\n%s\n",
+                       px[0], px[1], px[2], console);
+                return 1;
+            }
+            if (erase >= 0 && r->nodes[erase].canvas_pixels) {
+                const unsigned char *ep = r->nodes[erase].canvas_pixels;
+                if (ep[3] != 0) { printf("FAIL: destination-out did not erase (alpha %u)\n", ep[3]); return 1; }
+                if (ep[4 * 4 + 4 + 3] == 0) { puts("FAIL: destination-out erased the untouched half"); return 1; }
+            }
+            if (text >= 0 && r->nodes[text].canvas_pixels) {
+                const CwvNode *tn = &r->nodes[text];
+                const unsigned char *blue = tn->canvas_pixels + 1u * 4u;
+                int gx, gy, min_col = 999, max_col = -1;
+                if (blue[2] < 200) { printf("FAIL: textBaseline=top did not paint at the top (%u,%u,%u)\n", blue[0], blue[1], blue[2]); return 1; }
+                /* textAlign=right at x=64: the ink must end at the right edge */
+                for (gy = 0; gy < tn->canvas_height; gy++)
+                    for (gx = 0; gx < tn->canvas_width; gx++) {
+                        const unsigned char *q = tn->canvas_pixels + ((size_t)gy * tn->canvas_width + (size_t)gx) * 4u;
+                        if (q[1] > 200 && q[0] < 60) {
+                            if (gx < min_col) min_col = gx;
+                            if (gx > max_col) max_col = gx;
+                        }
+                    }
+                if (max_col < 0) { puts("FAIL: textAlign=right drew nothing"); return 1; }
+                if (max_col > 63 || max_col < 60) {
+                    printf("FAIL: textAlign=right ink spans %d..%d, expected to end at 63\n", min_col, max_col);
+                    return 1;
+                }
+            }
+        }
+    }
     puts("Canvas 2D test: PASS (paths, transforms, caps/joins, clipping, gradients, bitmap text, drawImage, patterns, ImageData, alpha, RGBA backing store)");
     ops->shutdown(&backend);
     return 0;

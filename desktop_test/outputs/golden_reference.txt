@@ -52,30 +52,29 @@ TEXSCALE 16.00 251.63 1.00 1.00 64x64
 ##### PAGE styled.html (960x544) scenario=1 #####
 LOAD rc=0
 === after load ===
-STATE nodes=20 rules=18 fonts=0 bodybg=FFFAFAFA bodycol=FF222222 curx=12.00 cury=308.00 lh=0.00 scx=0.00 scy=0.00 ovx=0 ovy=0 focus=-1 selfocus=0 imenode=0
-RULE 0 sel=[@font-face] decl=[ font-family: Fancy; src: url('fancy.ttf'); ]
-RULE 1 sel=[.page] decl=[ background: #101828; color: #e8eef7; padding: 8px 12px; ]
-RULE 2 sel=[.page h1] decl=[ font-size: 1.5em; text-align: center; ]
-RULE 3 sel=[.card] decl=[ border: 2px solid #33445c; margin: 10px 4px; ]
-RULE 4 sel=[.card, .note] decl=[ display: block; ]
-RULE 5 sel=[#hero] decl=[ width: 400px; height: 60px; background: rgba(20,60,120,255); ]
-RULE 6 sel=[.hidden] decl=[ display: none; ]
-RULE 7 sel=[a.linky:active] decl=[ color: orange; ]
-RULE 8 sel=[body] decl=[ background: #fafafa; color: #222; ]
-RULE 9 sel=[h1] decl=[ color: #c33; font-size: 1.4em; margin-top: 4px; ]
-RULE 10 sel=[.card] decl=[ border: 1px dashed green; padding: 6px; ]
-RULE 11 sel=[#hero] decl=[ border: 3px double #112233; overflow: hidden; ]
-RULE 12 sel=[span.bad] decl=[ color: red; ]
-RULE 13 sel=[div > p, .note] decl=[ text-align: center; ]
-RULE 14 sel=[p] decl=[ display: block; width: 80%; ]
-RULE 15 sel=[.hidden] decl=[ display: none; ]
-RULE 16 sel=[.ghost] decl=[ visibility: hidden; ]
-RULE 17 sel=[.tbl] decl=[ border-collapse: collapse; ]
+STATE nodes=20 rules=17 fonts=0 bodybg=FFFAFAFA bodycol=FF222222 curx=12.00 cury=308.00 lh=0.00 scx=0.00 scy=0.00 ovx=0 ovy=0 focus=-1 selfocus=0 imenode=0
+RULE 0 sel=[.page] decl=[ background: #101828; color: #e8eef7; padding: 8px 12px; ]
+RULE 1 sel=[.page h1] decl=[ font-size: 1.5em; text-align: center; ]
+RULE 2 sel=[.card] decl=[ border: 2px solid #33445c; margin: 10px 4px; ]
+RULE 3 sel=[.card, .note] decl=[ display: block; ]
+RULE 4 sel=[#hero] decl=[ width: 400px; height: 60px; background: rgba(20,60,120,255); ]
+RULE 5 sel=[.hidden] decl=[ display: none; ]
+RULE 6 sel=[a.linky:active] decl=[ color: orange; ]
+RULE 7 sel=[body] decl=[ background: #fafafa; color: #222; ]
+RULE 8 sel=[h1] decl=[ color: #c33; font-size: 1.4em; margin-top: 4px; ]
+RULE 9 sel=[.card] decl=[ border: 1px dashed green; padding: 6px; ]
+RULE 10 sel=[#hero] decl=[ border: 3px double #112233; overflow: hidden; ]
+RULE 11 sel=[span.bad] decl=[ color: red; ]
+RULE 12 sel=[div > p, .note] decl=[ text-align: center; ]
+RULE 13 sel=[p] decl=[ display: block; width: 80%; ]
+RULE 14 sel=[.hidden] decl=[ display: none; ]
+RULE 15 sel=[.ghost] decl=[ visibility: hidden; ]
+RULE 16 sel=[.tbl] decl=[ border-collapse: collapse; ]
 NODE 0 tag=[h1] text=[] x=12.00 y=12.00 w=936.00 h=42.00 color=FF3333CC cexp=1 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=2.100 bold=1 cent=0 dnone=0 dexp=0 dmode=0 mt=4.00 mr=0.00 mb=1.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 1 tag=[h1] text=[Styled page] x=12.00 y=12.00 w=198.00 h=42.00 color=FF3333CC cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=1.500 bold=1 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 2 tag=[div] text=[] x=12.00 y=64.00 w=936.00 h=57.50 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=1 bw=1.00 bc=FF008000 bstyle=2 fs=0.750 bold=0 cent=0 dnone=0 dexp=1 dmode=0 mt=10.00 mr=4.00 mb=0.00 ml=0.00 pl=6.00 pr=6.00 pt=6.00 pb=6.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[first] cls=[card] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
-NODE 3 tag=[p] text=[] x=19.00 y=71.75 w=737.60 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=1 dmode=0 mt=0.75 mr=0.00 mb=0.75 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
-NODE 4 tag=[p] text=[Centered via selector div > p.] x=19.00 y=71.75 w=270.00 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
+NODE 3 tag=[p] text=[] x=19.00 y=71.75 w=737.60 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=1 dmode=0 mt=0.75 mr=0.00 mb=0.75 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
+NODE 4 tag=[p] text=[Centered via selector div > p.] x=252.80 y=71.75 w=270.00 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 5 tag=[span] text=[red span] x=19.00 y=92.75 w=72.00 h=21.00 color=FF0000FF cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 6 tag=[span] text=[invisible] x=91.00 y=92.75 w=81.00 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 7 tag=[span] text=[red span] x=172.00 y=92.75 w=72.00 h=21.00 color=FF0000FF cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
@@ -345,7 +344,7 @@ RECT 947.00 96.00 1.00 4.00 FF008000
 RECT 947.00 104.00 1.00 4.00 FF008000
 RECT 947.00 112.00 1.00 4.00 FF008000
 RECT 947.00 120.00 1.00 1.50 FF008000
-PGF 19.00 87.50 0.75 FF222222 [Centered via selector div > p.]
+PGF 252.80 87.50 0.75 FF222222 [Centered via selector div > p.]
 PGF 19.00 108.50 0.75 FF0000FF [red span]
 PGF 91.00 108.50 0.75 FF222222 [invisible]
 PGF 172.00 108.50 0.75 FF0000FF [red span]
@@ -439,30 +438,29 @@ RECT 0.00 536.00 933.89 8.00 E6808080
 --- pointer (500,400) down ---
 --- pointer (500,400) up ---
 === after taps ===
-STATE nodes=20 rules=18 fonts=0 bodybg=FFFAFAFA bodycol=FF222222 curx=12.00 cury=308.00 lh=0.00 scx=0.00 scy=0.00 ovx=0 ovy=0 focus=-1 selfocus=0 imenode=0
-RULE 0 sel=[@font-face] decl=[ font-family: Fancy; src: url('fancy.ttf'); ]
-RULE 1 sel=[.page] decl=[ background: #101828; color: #e8eef7; padding: 8px 12px; ]
-RULE 2 sel=[.page h1] decl=[ font-size: 1.5em; text-align: center; ]
-RULE 3 sel=[.card] decl=[ border: 2px solid #33445c; margin: 10px 4px; ]
-RULE 4 sel=[.card, .note] decl=[ display: block; ]
-RULE 5 sel=[#hero] decl=[ width: 400px; height: 60px; background: rgba(20,60,120,255); ]
-RULE 6 sel=[.hidden] decl=[ display: none; ]
-RULE 7 sel=[a.linky:active] decl=[ color: orange; ]
-RULE 8 sel=[body] decl=[ background: #fafafa; color: #222; ]
-RULE 9 sel=[h1] decl=[ color: #c33; font-size: 1.4em; margin-top: 4px; ]
-RULE 10 sel=[.card] decl=[ border: 1px dashed green; padding: 6px; ]
-RULE 11 sel=[#hero] decl=[ border: 3px double #112233; overflow: hidden; ]
-RULE 12 sel=[span.bad] decl=[ color: red; ]
-RULE 13 sel=[div > p, .note] decl=[ text-align: center; ]
-RULE 14 sel=[p] decl=[ display: block; width: 80%; ]
-RULE 15 sel=[.hidden] decl=[ display: none; ]
-RULE 16 sel=[.ghost] decl=[ visibility: hidden; ]
-RULE 17 sel=[.tbl] decl=[ border-collapse: collapse; ]
+STATE nodes=20 rules=17 fonts=0 bodybg=FFFAFAFA bodycol=FF222222 curx=12.00 cury=308.00 lh=0.00 scx=0.00 scy=0.00 ovx=0 ovy=0 focus=-1 selfocus=0 imenode=0
+RULE 0 sel=[.page] decl=[ background: #101828; color: #e8eef7; padding: 8px 12px; ]
+RULE 1 sel=[.page h1] decl=[ font-size: 1.5em; text-align: center; ]
+RULE 2 sel=[.card] decl=[ border: 2px solid #33445c; margin: 10px 4px; ]
+RULE 3 sel=[.card, .note] decl=[ display: block; ]
+RULE 4 sel=[#hero] decl=[ width: 400px; height: 60px; background: rgba(20,60,120,255); ]
+RULE 5 sel=[.hidden] decl=[ display: none; ]
+RULE 6 sel=[a.linky:active] decl=[ color: orange; ]
+RULE 7 sel=[body] decl=[ background: #fafafa; color: #222; ]
+RULE 8 sel=[h1] decl=[ color: #c33; font-size: 1.4em; margin-top: 4px; ]
+RULE 9 sel=[.card] decl=[ border: 1px dashed green; padding: 6px; ]
+RULE 10 sel=[#hero] decl=[ border: 3px double #112233; overflow: hidden; ]
+RULE 11 sel=[span.bad] decl=[ color: red; ]
+RULE 12 sel=[div > p, .note] decl=[ text-align: center; ]
+RULE 13 sel=[p] decl=[ display: block; width: 80%; ]
+RULE 14 sel=[.hidden] decl=[ display: none; ]
+RULE 15 sel=[.ghost] decl=[ visibility: hidden; ]
+RULE 16 sel=[.tbl] decl=[ border-collapse: collapse; ]
 NODE 0 tag=[h1] text=[] x=12.00 y=12.00 w=936.00 h=42.00 color=FF3333CC cexp=1 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=2.100 bold=1 cent=0 dnone=0 dexp=0 dmode=0 mt=4.00 mr=0.00 mb=1.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 1 tag=[h1] text=[Styled page] x=12.00 y=12.00 w=198.00 h=42.00 color=FF3333CC cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=1.500 bold=1 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 2 tag=[div] text=[] x=12.00 y=64.00 w=936.00 h=57.50 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=1 bw=1.00 bc=FF008000 bstyle=2 fs=0.750 bold=0 cent=0 dnone=0 dexp=1 dmode=0 mt=10.00 mr=4.00 mb=0.00 ml=0.00 pl=6.00 pr=6.00 pt=6.00 pb=6.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[first] cls=[card] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
-NODE 3 tag=[p] text=[] x=19.00 y=71.75 w=737.60 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=1 dmode=0 mt=0.75 mr=0.00 mb=0.75 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
-NODE 4 tag=[p] text=[Centered via selector div > p.] x=19.00 y=71.75 w=270.00 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
+NODE 3 tag=[p] text=[] x=19.00 y=71.75 w=737.60 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=1 dmode=0 mt=0.75 mr=0.00 mb=0.75 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
+NODE 4 tag=[p] text=[Centered via selector div > p.] x=252.80 y=71.75 w=270.00 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=1 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 5 tag=[span] text=[red span] x=19.00 y=92.75 w=72.00 h=21.00 color=FF0000FF cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 6 tag=[span] text=[invisible] x=91.00 y=92.75 w=81.00 h=21.00 color=FF222222 cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
 NODE 7 tag=[span] text=[red span] x=172.00 y=92.75 w=72.00 h=21.00 color=FF0000FF cexp=0 bg=00000000 hasbg=0 hasb=0 bw=0.00 bc=FF000000 bstyle=0 fs=0.750 bold=0 cent=0 dnone=0 dexp=0 dmode=1 mt=0.00 mr=0.00 mb=0.00 ml=0.00 pl=0.00 pr=0.00 pt=0.00 pb=0.00 img=0 islink=0 href=[] tgt=[] btn=0 press=0 focusself=0 dis=0 tab=0 sel=0 tf=0 pw=0 ml=0 ph=[] opt=0 optsel=0 selopen=0 selidx=0 selhov=0 ovx=0 ovy=0 grp=0 vcm=[] id=[] cls=[] vcmact=0 modal=0 sreg=0 st=0.00 sl=0.00 smy=0.00 smx=0.00 ovexp=0
@@ -732,7 +730,7 @@ RECT 947.00 96.00 1.00 4.00 FF008000
 RECT 947.00 104.00 1.00 4.00 FF008000
 RECT 947.00 112.00 1.00 4.00 FF008000
 RECT 947.00 120.00 1.00 1.50 FF008000
-PGF 19.00 87.50 0.75 FF222222 [Centered via selector div > p.]
+PGF 252.80 87.50 0.75 FF222222 [Centered via selector div > p.]
 PGF 19.00 108.50 0.75 FF0000FF [red span]
 PGF 91.00 108.50 0.75 FF222222 [invisible]
 PGF 172.00 108.50 0.75 FF0000FF [red span]

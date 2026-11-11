@@ -312,4 +312,136 @@ if (resetCanvas.getContext("2d") !== resetContext ||
 resetContext.fillStyle = "#00ff00";
 resetContext.fillRect(2, 2, 1, 1);
 </script>
+<canvas id="parity-nz" width="32" height="32"></canvas>
+<canvas id="parity-eo" width="32" height="32"></canvas>
+<canvas id="parity-state" width="32" height="8"></canvas>
+<canvas id="parity-pid" width="32" height="8"></canvas>
+<canvas id="parity-throw" width="32" height="8"></canvas>
+<canvas id="parity-clip9" width="16" height="8"></canvas>
+<script>
+/* (86) Chrome/Firefox fill-rule parity: the default is NONZERO, so two
+ * same-direction overlapping subpaths fill solid; evenodd leaves a hole. */
+(function () {
+    var nz = document.getElementById("parity-nz").getContext("2d");
+    nz.fillStyle = "#0000ff";
+    nz.beginPath(); nz.rect(0, 0, 20, 20); nz.rect(8, 8, 20, 20); nz.fill();
+    var eo = document.getElementById("parity-eo").getContext("2d");
+    eo.fillStyle = "#0000ff";
+    eo.beginPath(); eo.rect(0, 0, 20, 20); eo.rect(8, 8, 20, 20); eo.fill("evenodd");
+})();
+/* save()/restore() must put the transform back. */
+(function () {
+    var c = document.getElementById("parity-state").getContext("2d");
+    c.fillStyle = "#ff0000";
+    c.save(); c.translate(16, 0); c.translate(4, 0); c.restore();
+    c.fillRect(0, 0, 4, 4);
+})();
+/* putImageData ignores the transform and the clip. */
+(function () {
+    var c = document.getElementById("parity-pid").getContext("2d");
+    var img = c.createImageData(1, 1);
+    img.data[0] = 255; img.data[1] = 0; img.data[2] = 0; img.data[3] = 255;
+    c.translate(20, 4);
+    c.beginPath(); c.rect(0, 0, 1, 1); c.clip();
+    c.putImageData(img, 0, 0);
+})();
+/* A negative arc radius is an IndexSizeError in Chrome/Firefox. */
+(function () {
+    var c = document.getElementById("parity-throw").getContext("2d");
+    var threw = false;
+    try { c.arc(4, 4, -1, 0, 1); } catch (e) { threw = true; }
+    c.fillStyle = threw ? "#00ff00" : "#ff0000";
+    c.fillRect(0, 0, 4, 4);
+})();
+/* 9-argument drawImage clamps a source rect that runs off the image. */
+(function () {
+    var src = document.getElementById("source");
+    var c = document.getElementById("parity-clip9").getContext("2d");
+    c.drawImage(src, -1, -1, 4, 4, 0, 0, 8, 8);
+})();
+</script>
+<canvas id="api-check" width="32" height="8"></canvas>
+<canvas id="api-erase" width="8" height="8"></canvas>
+<canvas id="api-text" width="64" height="16"></canvas>
+<script>
+/* (86) API surface: every Chrome Canvas2D method and property must exist. */
+(function () {
+    var c = document.getElementById("api-check");
+    var ctx = c.getContext("2d");
+    var methods = ["save","restore","scale","rotate","translate","transform",
+        "setTransform","resetTransform","getTransform","createLinearGradient",
+        "createRadialGradient","createConicGradient","createPattern","clearRect",
+        "fillRect","strokeRect","beginPath","fill","stroke","clip","isPointInPath",
+        "isPointInStroke","fillText","strokeText","measureText","drawImage",
+        "createImageData","getImageData","putImageData","setLineDash","getLineDash",
+        "closePath","moveTo","lineTo","quadraticCurveTo","bezierCurveTo","arcTo",
+        "rect","roundRect","arc","ellipse","reset"];
+    var props = ["fillStyle","strokeStyle","lineWidth","lineCap","lineJoin",
+        "miterLimit","lineDashOffset","font","textAlign","textBaseline","direction",
+        "globalAlpha","globalCompositeOperation","imageSmoothingEnabled",
+        "imageSmoothingQuality","shadowBlur","shadowColor","shadowOffsetX",
+        "shadowOffsetY","filter","letterSpacing","wordSpacing","fontKerning",
+        "fontStretch","fontVariantCaps","textRendering","canvas"];
+    var ok = true, i, fail = "";
+    function chk(cond, name) { if (!cond) { ok = false; if (!fail) fail = name; } }
+    for (i = 0; i < methods.length; i++) chk(typeof ctx[methods[i]] === "function", "method:" + methods[i]);
+    for (i = 0; i < props.length; i++) chk(props[i] in ctx, "prop:" + props[i]);
+    chk(ctx.canvas === c, "canvas-ref");
+    chk(ctx.globalCompositeOperation === "source-over", "composite-default");
+    chk(ctx.imageSmoothingEnabled === true, "smoothing-default");
+    chk(ctx.direction === "ltr", "direction-default");
+    ctx.font = "10px sans-serif";
+    var m = ctx.measureText("HH");
+    chk(m && m.width > 0, "measure-width");
+    chk(m.actualBoundingBoxAscent > 0, "measure-ascent");
+    chk(typeof m.fontBoundingBoxAscent === "number", "measure-fontbox");
+    ctx.beginPath(); ctx.rect(0, 0, 10, 10);
+    chk(ctx.isPointInPath(5, 5), "point-in-path-yes");
+    chk(!ctx.isPointInPath(15, 5), "point-in-path-no");
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(10, 0);
+    chk(ctx.isPointInStroke(5, 0.5), "point-in-stroke");
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arcTo(10, 0, 10, 10, 4);
+    chk(!ctx.isPointInPath(9, 9), "arcTo-path");
+    ctx.beginPath(); ctx.roundRect(0, 0, 20, 10, 3);
+    chk(ctx.isPointInPath(10, 5), "roundRect-path");
+    var g = ctx.createConicGradient(0, 10, 10);
+    chk(g && typeof g.addColorStop === "function", "conic-gradient");
+    g.addColorStop(0, "#ff0000"); g.addColorStop(1, "#0000ff");
+    var ls = ctx.letterSpacing;
+    ctx.letterSpacing = "4px";
+    chk(ctx.measureText("HH").width > m.width, "letter-spacing");
+    ctx.letterSpacing = ls;
+    var url = c.toDataURL("image/png");
+    chk(url && url.indexOf("data:image/png;base64,iVBOR") === 0, "toDataURL");
+    ctx.lineWidth = 7; ctx.fillStyle = "#123456";
+    ctx.reset();
+    chk(ctx.lineWidth === 1 && ctx.fillStyle === "#000000", "reset-state");
+    console.log("api-check " + (ok ? "ok" : "FAIL " + fail));
+    ctx.fillStyle = ok ? "#00ff00" : "#ff0000";
+    ctx.fillRect(0, 0, 4, 4);
+})();
+/* destination-out erases (the Piskel eraser path) */
+(function () {
+    var c = document.getElementById("api-erase");
+    var ctx = c.getContext("2d");
+    ctx.fillStyle = "#ff0000";
+    ctx.fillRect(0, 0, 8, 8);
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.fillStyle = "#000000";
+    ctx.fillRect(0, 0, 4, 8);
+})();
+/* text: baseline and alignment behave like Chrome */
+(function () {
+    var c = document.getElementById("api-text");
+    var ctx = c.getContext("2d");
+    ctx.font = "10px sans-serif";
+    ctx.fillStyle = "#0000ff";
+    ctx.textBaseline = "top";
+    ctx.fillText("HH", 0, 0);
+    ctx.textBaseline = "alphabetic";
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#00ff00";
+    ctx.fillText("HH", 64, 14);
+})();
+</script>
 </body></html>
