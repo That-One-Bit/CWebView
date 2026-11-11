@@ -1,3 +1,8 @@
+## 2026-11-10 — Agent handoff rewrite
+
+- Replaced the chronological, partially stale `HANDOFF.md` with a current project guide covering architecture, implementation rules, platform status, CWA v2, Canvas 2D, experimental features, known limitations, verification workflow, and the recommended next work sequence.
+- Clarified intentional archive omissions and the requirement to avoid staging their deletion.
+
 ## 2026-11-10 — Native CWA v2 audio format
 
 - Reworked CWA from a source-file wrapper into a native CW audio format, following CWI's two-representation approach: runtime-native `SAMP` data plus an `ORIG` chunk that preserves the imported file exactly (raw or DEFLATE-compressed). Added `AUDI` sample metadata and retained v1 read/unpack compatibility.
@@ -750,7 +755,7 @@ win gate now build and verify BOTH .exe machine types (0x8664 AMD64 +
 
 ### Demo pages
 
-webapp/svg_demo.html (every shape + viewBox + defs), 
+webapp/svg_demo.html (every shape + viewBox + defs),
 webapp/css_units_position_demo.html (all units, position kinds,
 background layers). All 26 desktop gates PASS, FAILURES=0.
 
