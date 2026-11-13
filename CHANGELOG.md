@@ -1,3 +1,70 @@
+## 2026-11-12 - CWA: source MIME recording and the per-console quality ladder
+
+User direction: ORIG should expose the MIME type of the file it preserves, even
+though the transport is CWA, and the channel/quality policy should favour
+quality where a platform can afford it.
+
+### MIME chunk
+
+- New optional `MIME` chunk in CWA v2 records the ORIGINAL source media type as
+  1-128 printable ASCII bytes: `audio/wav`, `audio/mpeg`, `audio/flac`,
+  `audio/ogg`, `audio/mp4`, `audio/aac`, `audio/midi`.
+- The packer sniffs the format (RIFF/WAVE, `fLaC`, `OggS`, ID3/MPEG sync,
+  ISO-BMFF `ftyp`) and falls back to the file extension; unknown types record
+  `application/octet-stream` rather than a guess.
+- The native parser exposes it through `CwvCwaInfo.mime` and
+  `cwv_cwa_mime_text()`; it is metadata only and never selects a decoder.
+  Pre-87 containers simply report "unrecorded".
+- `cwa_pack.py info` prints the recorded type alongside rate, depth, channels,
+  frame count and chunk sizes (a size-reporting bug in the same command is
+  fixed).
+
+### Channel policy
+
+- The runtime decodes mono/stereo only, but the packer accepted 1-8 channels,
+  so a 5.1 source packed cleanly and then failed to play. Sources wider than
+  stereo are now downmixed at pack time with ITU-R BS.775 (L/R + 0.707 x centre
+  + 0.707 x surround, LFE dropped) and the container records stereo.
+- `ORIG` still holds the untouched multichannel source, so a remaster needs no
+  original asset.
+- A 5.1 file now packs to a stereo CWA on every profile, and the runtime channel
+  limit matches what the packer can emit.
+
+### Per-platform quality profiles
+
+- `cwa_pack.py pack --profile <native|windows|wiiu|vita|wii>` selects the
+  native tier. Depth never increases: a profile can only reduce what the source
+  provides.
+
+| Profile | Depth | Max rate | Reasoning |
+|---|---|---|---|
+| native | source | source | preserve exactly (default) |
+| windows | up to 24-bit | 96 kHz | CPU and memory are not scarce |
+| wiiu | 16-bit | 48 kHz | hardware mixer is S16, memory ample |
+| vita | 16-bit | 48 kHz | hardware output is S16, card space tight |
+| wii | 16-bit | 32 kHz | 88 MB RAM, slow CPU, small card |
+
+- Downsampling uses a Lanczos-3 kernel with an anti-alias cutoff at the target
+  rate; depth reduction rounds to nearest with symmetric clamping. Both happen
+  at build time, so console playback stays a fixed-cost decode.
+- `tools/optimize_web.sh` now packs raw audio found in the staged web content
+  with the profile for the port being built (`wii`, `vita`, `wiiu`, `windows`,
+  otherwise `native`), then validates every `.cwa`. An existing `.cwa` beside a
+  raw source wins and is never rewritten.
+
+### Tests
+
+- New gate `desktop_test/build_cwa_profiles_test.sh` (26 -> 27 gates) generates
+  fixtures and asserts: MIME round-trip on every profile, 6-channel downmix to
+  stereo, wii = 32 kHz/16-bit, vita = 48 kHz/16-bit, windows keeps 24-bit at
+  96 kHz, exact ORIG restoration, `validate --deep` acceptance, and that the
+  native parser reads the MIME chunk.
+
+### Documentation
+
+- `docs/CWA_FORMAT.md` documents the `MIME` chunk, the downmix policy and the
+  profile table, plus `info` and `--profile` in the tooling section.
+
 ## 2026-11-11 — Canvas 2D API completion, CSS at-rules, gate repair
 
 - Completed the Canvas 2D surface against Chrome/Firefox: added `arcTo`, `roundRect`, `isPointInPath`, `isPointInStroke`, `reset()`, `createConicGradient`, `toDataURL()`/`toBlob()` (built-in PNG writer) and `ctx.canvas`, plus the missing state properties `globalCompositeOperation`, `imageSmoothingEnabled`/`Quality`, `shadowColor`/`Blur`/`OffsetX`/`OffsetY`, `filter`, `direction`, `letterSpacing`, `wordSpacing`, `fontKerning`, `fontStretch`, `fontVariantCaps` and `textRendering`.

@@ -46,6 +46,37 @@ optimize_web() {
   # shellcheck disable=SC1091
   source "$ROOT/tools/cwi_pack_stage.sh"
   cwi_pack_stage "$dest" "$label"
+  # 2b. (87) Raw audio sources are packed with the profile for THIS port, so a
+  # Wii build never ships 96 kHz material and a Windows build never throws away
+  # precision. An existing .cwa next to the source always wins: it was packed
+  # deliberately and is validated below, not rewritten.
+  local cwa_profile
+  case "$label" in
+    wii)              cwa_profile=wii ;;
+    vita)             cwa_profile=vita ;;
+    wiiu)             cwa_profile=wiiu ;;
+    win|windows|desktop) cwa_profile=windows ;;
+    *)                cwa_profile=native ;;
+  esac
+  if command -v python3 >/dev/null 2>&1; then
+    local sound target
+    while IFS= read -r -d '' sound; do
+      target="${sound%.*}.cwa"
+      if [[ -f "$target" ]]; then
+        cwv_warn "${label}: keeping pre-packed $(basename "$target") (raw $(basename "$sound") left untouched)"
+        continue
+      fi
+      if python3 "$ROOT/tools/cwa_pack.py" pack "$sound" "$target" --profile "$cwa_profile" >/dev/null; then
+        rm -f "$sound"
+        cwv_ok "[cwa] packed $(basename "$target") (profile $cwa_profile)"
+      else
+        cwv_warn "${label}: could not pack $(basename "$sound"); staging it as-is"
+      fi
+    done < <(find "$dest" -type f \( -iname '*.wav' -o -iname '*.mp3' -o -iname '*.ogg' \
+              -o -iname '*.oga' -o -iname '*.opus' -o -iname '*.flac' -o -iname '*.m4a' \
+              -o -iname '*.aac' \) -print0)
+  fi
+
   # 3. CWA assets are already complete containers. Validate them after the
   # copy/minify/CWI stages, but never wrap them again or rewrite their bytes.
   local cwa_count=0 cwa_file

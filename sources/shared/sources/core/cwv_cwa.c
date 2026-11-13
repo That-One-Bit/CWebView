@@ -79,6 +79,15 @@ int cwv_cwa_parse(const unsigned char *buf, size_t len, CwvCwaInfo *out)
         } else if (info.version == 2 && fourcc == CWV_CWA_CHUNK_ORIG) {
             if (info.original || chunk_size < 9) return 0;
             info.original = chunk_data; info.original_length = chunk_size;
+        } else if (fourcc == CWV_CWA_CHUNK_MIME) {
+            /* (87) The original source MIME type, independent of CWA itself.
+             * Bounded and printable-ASCII so a hostile file cannot smuggle
+             * control characters into a UI or log line. */
+            size_t mi;
+            if (info.mime || chunk_size < 1 || chunk_size > 128) return 0;
+            for (mi = 0; mi < chunk_size; mi++)
+                if (chunk_data[mi] < 0x20 || chunk_data[mi] > 0x7E) return 0;
+            info.mime = chunk_data; info.mime_length = chunk_size;
         }
         pos += (size_t)chunk_size;
     }
@@ -86,6 +95,19 @@ int cwv_cwa_parse(const unsigned char *buf, size_t len, CwvCwaInfo *out)
         (!found_audio || !info.original || info.codec != CWV_CWA_CODEC_CWA_RICE))) return 0;
     *out = info;
     return 1;
+}
+
+const char *cwv_cwa_mime_text(const CwvCwaInfo *info, char *out, size_t cap)
+{
+    size_t n;
+    if (!out || cap < 2) return NULL;
+    out[0] = 0;
+    if (!info || !info->mime || !info->mime_length) return NULL;
+    n = info->mime_length;
+    if (n > cap - 1) n = cap - 1;
+    memcpy(out, info->mime, n);
+    out[n] = 0;
+    return out;
 }
 
 const char *cwv_cwa_media_type_name(unsigned media_type)

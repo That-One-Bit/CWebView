@@ -38,6 +38,7 @@ extern "C" {
 #define CWV_CWA_CHUNK_SAMP CWV_CWA_FOURCC('S','A','M','P')
 #define CWV_CWA_CHUNK_AUDI CWV_CWA_FOURCC('A','U','D','I')
 #define CWV_CWA_CHUNK_ORIG CWV_CWA_FOURCC('O','R','I','G')
+#define CWV_CWA_CHUNK_MIME CWV_CWA_FOURCC('M','I','M','E')
 
 typedef enum CwvCwaMediaType {
     CWV_CWA_MEDIA_UNKNOWN = 0,
@@ -84,6 +85,10 @@ typedef struct CwvCwaInfo {
     unsigned long long frames;
     const unsigned char *original;
     size_t original_length;
+    /* (87) Original source MIME type from the MIME chunk (zero-copy view).
+     * Empty when the container predates the chunk or records none. */
+    const unsigned char *mime;
+    size_t mime_length;
 } CwvCwaInfo;
 
 /* Validate CWA v1/v2 and return zero-copy payload/metadata views. */
@@ -91,6 +96,10 @@ int cwv_cwa_parse(const unsigned char *buf, size_t len, CwvCwaInfo *out);
 int cwv_cwa_is(const unsigned char *buf, size_t len);
 const char *cwv_cwa_media_type_name(unsigned media_type);
 const char *cwv_cwa_codec_name(unsigned codec);
+
+/* (87) Copy the recorded original-source MIME type into `out` (NUL-terminated).
+ * Returns `out`, or NULL when the container records no MIME type. */
+const char *cwv_cwa_mime_text(const CwvCwaInfo *info, char *out, size_t cap);
 
 /* Decode native CWA v2 SAMP blocks to platform-ready interleaved S16 PCM.
  * v1 is decoded by cwv_wav_decode_s16 instead. */

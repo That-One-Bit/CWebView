@@ -17,6 +17,7 @@ SAMP = b"SAMP"
 AUDI = b"AUDI"
 ORIG_CHUNK = b"ORIG"
 META = b"META"
+MIME = b"MIME"  # original source MIME type (UTF-8, not NUL-terminated)
 CODEC_RICE = 32
 FMT_SIGNED = 1
 FMT_FLOAT32 = 2
@@ -279,7 +280,8 @@ def decode_samples(data: bytes, frames: int, channels: int,
 
 def build_cwa(source_bytes: bytes, source_name: str, sample_bytes: bytes,
               sample_rate: int, channels: int, bits: int, frames: int,
-              sample_format: int, media_type: int) -> bytes:
+              sample_format: int, media_type: int,
+              source_mime: str = "application/octet-stream") -> bytes:
     sample_data = encode_samples(sample_bytes, frames, channels, bits, sample_format)
     audio = AUDIO.pack(sample_rate, channels, bits, frames, sample_format, 0)
     compressed = zlib.compress(source_bytes, 9)
@@ -288,10 +290,26 @@ def build_cwa(source_bytes: bytes, source_name: str, sample_bytes: bytes,
     else:
         original = ORIG.pack(0, len(source_bytes)) + source_bytes
     meta = ("source=" + source_name + "\nsource_bytes=" + str(len(source_bytes))).encode("utf-8", "replace")
-    chunks = _chunk(SAMP, sample_data) + _chunk(AUDI, audio) + _chunk(ORIG_CHUNK, original) + _chunk(META, meta)
+    mime = source_mime.strip().encode("utf-8", "replace")
+    if not mime or len(mime) > 128 or any(c < 0x20 or c > 0x7E for c in mime):
+        raise ValueError("invalid source MIME type")
+    chunks = (_chunk(SAMP, sample_data) + _chunk(AUDI, audio) + _chunk(ORIG_CHUNK, original) +
+              _chunk(MIME, mime) + _chunk(META, meta))
     header = HEADER.pack(MAGIC, VERSION, 0, media_type, CODEC_RICE,
                          HEADER.size, len(sample_data))
     return header + chunks
+
+
+def _validated_mime(raw):
+    if raw is None:
+        return ""
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError("invalid CWA MIME chunk")
+    if not text or len(text) > 128 or any(ord(c) < 0x20 or ord(c) > 0x7E for c in text):
+        raise ValueError("invalid CWA MIME chunk")
+    return text
 
 
 def parse_cwa_v2(blob: bytes, decode: bool = True):
@@ -310,7 +328,7 @@ def parse_cwa_v2(blob: bytes, decode: bool = True):
         pos += CHUNK.size
         if size > len(blob) - pos:
             raise ValueError("truncated CWA chunk")
-        if tag in (SAMP, AUDI, ORIG_CHUNK, META):
+        if tag in (SAMP, AUDI, ORIG_CHUNK, META, MIME):
             if tag in chunks:
                 raise ValueError("duplicate CWA %s chunk" % tag.decode())
             chunks[tag] = blob[pos:pos + size]
@@ -345,5 +363,6 @@ def parse_cwa_v2(blob: bytes, decode: bool = True):
         "media": media, "codec": codec, "sample_rate": rate,
         "channels": channels, "bits": bits, "frames": frames,
         "sample_format": sample_format, "samples": decoded,
-        "original": original_bytes, "meta": chunks.get(META, b"")
+        "original": original_bytes, "meta": chunks.get(META, b""),
+        "mime": _validated_mime(chunks.get(MIME))
     }

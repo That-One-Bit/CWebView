@@ -70,6 +70,7 @@ skipped. The following chunks are currently defined:
 | `SAMP` | Yes | Native block-compressed PCM used for playback; its size must match the header |
 | `AUDI` | Yes | Audio properties required to interpret `SAMP` |
 | `ORIG` | Yes | Exact original source file, stored raw or DEFLATE-compressed |
+| `MIME` | No | Original source MIME type (1-128 printable ASCII, no NUL) |
 | `META` | No | UTF-8 source filename and informational metadata |
 
 `AUDI` is exactly 20 bytes:
@@ -133,6 +134,43 @@ Unpacking validates the declared size and compression stream before writing
 anything. This guarantees byte-exact reconstruction; `ORIG` is not a second
 runtime playback stream.
 
+### MIME chunk
+
+`MIME` records the ORIGINAL source file's media type as text, so a `.cwa` still
+says what it was packed from (`audio/wav`, `audio/mpeg`, `audio/flac`,
+`audio/ogg`, `audio/mp4`, `audio/aac`, `audio/midi`). The payload is 1-128
+printable ASCII bytes with no NUL terminator and no padding.
+
+The packer sniffs the format (RIFF/WAVE, `fLaC`, `OggS`, ID3/MPEG sync,
+ISO-BMFF `ftyp`) and falls back to the file extension. The runtime exposes it
+through `CwvCwaInfo.mime` / `cwv_cwa_mime_text()`; it is metadata only and does
+not select a decoder. Containers written before 87 have no `MIME` chunk, and
+readers must treat that as "unrecorded" rather than an error.
+
+### Channel policy and quality profiles
+
+The runtime decodes mono/stereo only, so the packer never emits more than two
+channels: sources with 3-8 channels are downmixed at pack time with ITU-R
+BS.775 (L/R + 0.707 x centre + 0.707 x surround, LFE dropped) and the container
+records stereo. `ORIG` keeps the untouched multichannel source, so a later
+remaster does not need the original asset.
+
+`cwa_pack.py pack --profile <name>` selects the native quality tier. Depth never
+increases; a profile can only reduce what the source provides.
+
+| Profile | Native depth | Max sample rate | Rationale |
+|---|---|---|---|
+| `native` | source | source | preserve exactly (default) |
+| `windows` | up to 24-bit | 96 kHz | CPU and memory are not scarce |
+| `wiiu` | 16-bit | 48 kHz | hardware mixer is S16, memory is ample |
+| `vita` | 16-bit | 48 kHz | hardware output is S16, card space is tight |
+| `wii` | 16-bit | 32 kHz | 88 MB RAM, slow CPU, small card |
+
+Downsampling uses a Lanczos-3 kernel with an anti-alias cutoff at the target
+rate; depth reduction rounds to nearest with symmetric clamping. Both are
+build-time operations, so playback stays a fixed-cost decode on every console.
+
+
 ## Legacy CWA v1
 
 CWA v1 remains readable for compatibility. It stores a source media/codec ID
@@ -164,6 +202,18 @@ Run the slower full sample-stream check as well:
 
 ```sh
 python tools/cwa_pack.py validate music.cwa --deep
+```
+
+Inspect a container without decoding samples:
+
+```sh
+python tools/cwa_pack.py info music.cwa
+```
+
+Pack for a specific console tier (see the profile table above):
+
+```sh
+python tools/cwa_pack.py pack music.wav music_vita.cwa --profile vita
 ```
 
 WAV integer PCM (8/16/24/32-bit), IEEE float32, and standard
