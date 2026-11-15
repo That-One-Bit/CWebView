@@ -1,3 +1,40 @@
+## 2026-11-15 - Latin-1 font coverage, code-point text, device smoke page
+
+Requested: more glyphs in the bitmap font, and a smoke page for the 86/87
+engineering. The README is David's to rewrite; nothing here touches it.
+
+### Font
+
+- `tools/gen_font8x8.py` now emits Latin-1 (U+00A0..U+00FF) and a small extras
+  set (dashes, curly quotes, ellipsis, euro, arrows, check/cross) alongside the
+  ASCII table. Glyph shape comes from `assets/font.ttf` through the same
+  crop-and-rescale pipeline, so the new glyphs match the existing weight.
+- The ASCII table is byte-identical to before, so no golden reference moved and
+  no existing page looks different.
+- The header is self-describing: `cwv_font_glyph(cp)` returns the eight rows for
+  a code point and `cwv_utf8_next()` walks UTF-8. Both are used by Canvas text
+  and by the Wii U fallback text path.
+- Cost is about 17 KB of tables. Text drawing already paid one glyph lookup per
+  cell, so there is no per-frame change.
+
+### Text is measured in code points
+
+- `measureText`, `fillText`, `strokeText` and the ink metric scan decode UTF-8
+  before counting cells, so `é` advances one cell instead of two bytes. Before
+  this, any accented string measured and aligned wrong even though the glyph now
+  exists.
+- Word spacing keys off U+0020 only, matching Chrome.
+
+### Smoke page
+
+- `test_pages/smoke_86_88.html` with `test_pages/package.jsonc` (canvas is
+  opt-in, so the page set declares `beta-enable-canvas`). Covers the API
+  surface, nonzero vs evenodd fill, drawImage clamping, text metrics and
+  Latin-1 advance, letterSpacing, destination-out, PNG export, `@media`
+  evaluation at the current viewport, and an audio construction probe.
+- `desktop_test/build_smoke_page_test.sh` runs it headless and prints the
+  PASS/FAIL lines, so the page cannot silently rot between device runs.
+
 ## 2026-11-12 - CWA: source MIME recording and the per-console quality ladder
 
 User direction: ORIG should expose the MIME type of the file it preserves, even

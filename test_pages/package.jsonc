@@ -1,0 +1,5 @@
+{
+  // Experimental capabilities requested for this page set. Canvas 2D is
+  // opt-in in CWebView, so the smoke page needs this to get a context.
+  "cwv-args": "beta-enable-canvas"
+}

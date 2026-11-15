@@ -1856,9 +1856,14 @@ static void js_canvas_text_spacing(duk_context *ctx, double *letter, double *wor
  * character and wordSpacing on top of each space (Chrome's model). */
 static double js_canvas_text_width_ex(const char *text, int scale,
                                       double letter, double word) {
-    size_t len = text ? strlen(text) : 0, i;
-    double w = (double)len * 8.0 * scale + (double)len * letter;
-    for (i = 0; i < len; i++) if (text[i] == ' ') w += word;
+    const char *scan = text;
+    double w = 0.0;
+    /* (88) advance per CODE POINT: "é" is one cell, not two UTF-8 bytes */
+    while (scan && *scan) {
+        unsigned cp = cwv_utf8_next(&scan);
+        w += 8.0 * scale + letter;
+        if (cp == ' ') w += word;
+    }
     return w;
 }
 
@@ -1869,14 +1874,14 @@ static double js_canvas_text_width(const char *text, int scale) {
 /* Ink extent of a string in the 8x8 bitmap font: first/last row that has a
  * lit pixel, so the TextMetrics bounding boxes describe what is painted. */
 static void js_canvas_text_ink(const char *text, int *top, int *bottom) {
-    size_t i;
+    const char *scan = text;
     int first = 8, last = -1;
-    for (i = 0; text && text[i]; i++) {
-        unsigned char ch = (unsigned char)text[i];
-        int glyph = ch >= 32 && ch <= 126 ? (int)ch - 32 : (int)'?' - 32;
+    while (scan && *scan) {
+        const unsigned char *g = cwv_font_glyph(cwv_utf8_next(&scan));
         int gy;
+        if (!g) continue;
         for (gy = 0; gy < 8; gy++) {
-            if (!cwv_font8x8[glyph][gy]) continue;
+            if (!g[gy]) continue;
             if (gy < first) first = gy;
             if (gy > last) last = gy;
         }
@@ -1967,21 +1972,23 @@ static duk_ret_t js_canvas_draw_text(duk_context *ctx, int outline) {
     alpha = js_canvas_context_alpha(ctx);
     {
         double adv = 0.0;
-        for (ci = 0; text[ci] && ci < 512; ci++) {
-            unsigned char ch = (unsigned char)text[ci];
-            int glyph = ch >= 32 && ch <= 126 ? (int)ch - 32 : (int)'?' - 32;
+        const char *cursor = text;
+        for (ci = 0; cursor && *cursor && ci < 512; ci++) {
+            unsigned cp_now = cwv_utf8_next(&cursor);
+            const unsigned char *glyph_rows = cwv_font_glyph(cp_now);
+            if (!glyph_rows) { adv += 8.0 + letter; if (cp_now == ' ') adv += word; continue; }
             double cell_x = x + adv * k;
             double cell_w = 8.0 * scale * k;
             int gy, gx;
             for (gy = 0; gy < 8; gy++) {
-                unsigned char bits = cwv_font8x8[glyph][gy];
+                unsigned char bits = glyph_rows[gy];
                 for (gx = 0; gx < 8; gx++) {
                     int on = (bits & (1u << gx)) != 0;
                     int edge = on && (outline ?
                         !(gx > 0 && (bits & (1u << (gx-1))) &&
                           gx < 7 && (bits & (1u << (gx+1))) &&
-                          gy > 0 && (cwv_font8x8[glyph][gy-1] & (1u << gx)) &&
-                          gy < 7 && (cwv_font8x8[glyph][gy+1] & (1u << gx))) : 1);
+                          gy > 0 && (glyph_rows[gy-1] & (1u << gx)) &&
+                          gy < 7 && (glyph_rows[gy+1] & (1u << gx))) : 1);
                     if (edge) {
                         double px = cell_x + gx * (cell_w / 8.0);
                         double py = top + gy * scale;
@@ -2003,7 +2010,7 @@ static duk_ret_t js_canvas_draw_text(duk_context *ctx, int outline) {
                 }
             }
             adv += 8.0 * scale + letter;
-            if (ch == ' ') adv += word;
+            if (cp_now == ' ') adv += word;
         }
     }
     n->canvas_dirty = 1;

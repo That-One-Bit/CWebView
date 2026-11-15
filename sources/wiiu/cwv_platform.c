@@ -763,7 +763,12 @@ static wiiu_font *bitmap_font(void) {
 
 static int bitmap_text_width(int sc, const char *utf8) {
     if (!utf8) return 0;
-    return (int)strlen(utf8) * 8 * sc;
+    {   /* (88) one cell per CODE POINT, matching the canvas measurement */
+        const char *scan = utf8;
+        int cells = 0;
+        while (*scan) { cwv_utf8_next(&scan); cells++; }
+        return cells * 8 * sc;
+    }
 }
 
 static int bitmap_draw_text(float x, float y, unsigned color, int sc,
@@ -772,11 +777,14 @@ static int bitmap_draw_text(float x, float y, unsigned color, int sc,
     int n = 0;
     float top = y - 8.0f * sc;   /* engine sites pass a baseline */
     if (!utf8) return 0;
-    for (p = (const unsigned char *)utf8; *p && n < 200; p++, n++) {
-        int c = *p - 32, row, col;
-        if (c < 0 || c >= 95) c = '?' - 32;
+    for (p = (const unsigned char *)utf8; *p && n < 200; n++) {
+        const char *scan = (const char *)p;
+        const unsigned char *glyph = cwv_font_glyph(cwv_utf8_next(&scan));
+        int row, col;
+        p = (const unsigned char *)scan;
+        if (!glyph) { x += 8.0f * sc; continue; }
         for (row = 0; row < 8; row++) {
-            unsigned bits = cwv_font8x8[c][row];
+            unsigned bits = glyph[row];
             if (!bits) continue;
             for (col = 0; col < 8; col++)
                 if (bits & (1u << col))

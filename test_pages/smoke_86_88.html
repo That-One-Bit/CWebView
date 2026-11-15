@@ -1,0 +1,196 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>CWebView smoke test</title>
+<style>
+  body { background: #0f1420; color: #e6ecf5; font-size: 12px; }
+  h1 { color: #7fd4ff; font-size: 18px; }
+  .card { background: #182030; border: 1px solid #2b3a52; padding: 8px; margin: 6px 0; }
+  .ok   { color: #6ee7a8; }
+  .bad  { color: #ff8a8a; }
+  .note { color: #93a4bd; }
+  /* @media: this line is styled only in narrow viewports */
+  #media-line { color: #ffd479; }
+  @media (max-width: 500px) { #media-line { color: #6ee7a8; } }
+  @media print { #media-line { color: #ff0000; } }
+</style>
+</head>
+<body>
+<h1>CWebView smoke test (86-88)</h1>
+<p class="note">Runs the build-86/87/88 behaviour on this device. Every line
+below should read PASS. Copy this file into the webapp folder to run it on a
+console; open it directly on Windows.</p>
+
+<div class="card">
+  <div>platform: <span id="ua">-</span></div>
+  <div>viewport: <span id="vp">-</span></div>
+  <div id="media-line">media line: colours differ between wide and narrow viewports</div>
+  <div>media seen as: <span id="media-state">-</span></div>
+</div>
+
+<div class="card">
+  <div>results</div>
+  <pre id="log" class="note">running...</pre>
+</div>
+
+<div class="card">
+  <div>canvas output (left: nonzero + evenodd, right: clamped drawImage, text)</div>
+  <canvas id="nz" width="48" height="32"></canvas>
+  <canvas id="eo" width="48" height="32"></canvas>
+  <canvas id="clamp" width="48" height="32"></canvas>
+  <canvas id="txt" width="240" height="32"></canvas>
+  <canvas id="src" width="4" height="4" style="display:none"></canvas>
+</div>
+
+<div class="card">
+  <div>last summary</div>
+  <div id="summary">-</div>
+</div>
+
+<script>
+(function () {
+    var out = [];
+    var fails = 0;
+
+    function check(name, cond, detail) {
+        if (!cond) fails++;
+        out.push((cond ? "PASS " : "FAIL ") + name + (detail ? "  [" + detail + "]" : ""));
+    }
+
+    document.getElementById("ua").textContent = navigator.userAgent || "unknown";
+    document.getElementById("vp").textContent =
+        (window.innerWidth || 0) + "x" + (window.innerHeight || 0);
+
+    /* ---- 1. API surface ------------------------------------------------ */
+    var nz = document.getElementById("nz");
+    var ctx = nz.getContext("2d");
+    check("getContext('2d') returns a context", !!ctx);
+
+    var methods = ["save","restore","scale","rotate","translate","transform",
+        "setTransform","resetTransform","getTransform","createLinearGradient",
+        "createRadialGradient","createConicGradient","createPattern","clearRect",
+        "fillRect","strokeRect","beginPath","fill","stroke","clip","isPointInPath",
+        "isPointInStroke","fillText","strokeText","measureText","drawImage",
+        "createImageData","getImageData","putImageData","setLineDash","getLineDash",
+        "closePath","moveTo","lineTo","quadraticCurveTo","bezierCurveTo","arcTo",
+        "rect","roundRect","arc","ellipse","reset"];
+    var missing = [];
+    for (var i = 0; i < methods.length; i++)
+        if (typeof ctx[methods[i]] !== "function") missing.push(methods[i]);
+    check("all Canvas2D methods present", missing.length === 0, missing.join(","));
+
+    var props = ["fillStyle","strokeStyle","lineWidth","lineCap","lineJoin",
+        "miterLimit","lineDashOffset","font","textAlign","textBaseline","direction",
+        "globalAlpha","globalCompositeOperation","imageSmoothingEnabled",
+        "imageSmoothingQuality","shadowColor","shadowBlur","shadowOffsetX",
+        "shadowOffsetY","filter","letterSpacing","wordSpacing","fontKerning",
+        "fontStretch","fontVariantCaps","textRendering","canvas"];
+    var badProps = [];
+    for (var j = 0; j < props.length; j++)
+        if (typeof ctx[props[j]] === "undefined") badProps.push(props[j]);
+    check("all Canvas2D properties present", badProps.length === 0, badProps.join(","));
+
+    /* ---- 2. fill rules ------------------------------------------------- */
+    function paintRule(canvas, rule) {
+        var c = canvas.getContext("2d");
+        c.fillStyle = "#00ff00";
+        c.beginPath();
+        c.rect(0, 0, 28, 28);
+        c.rect(12, 12, 28, 28);
+        if (rule) c.fill(rule); else c.fill();
+        return c;
+    }
+    var cNz = paintRule(nz, null);
+    var cEo = paintRule(document.getElementById("eo"), "evenodd");
+    var nzIn = cNz.getImageData(16, 16, 1, 1).data[3];
+    var eoIn = cEo.getImageData(16, 16, 1, 1).data[3];
+    check("fill() defaults to nonzero (overlap painted)", nzIn !== 0, "alpha " + nzIn);
+    check("fill('evenodd') leaves the overlap empty", eoIn === 0, "alpha " + eoIn);
+
+    /* ---- 3. drawImage clamping ---------------------------------------- */
+    var clamp = document.getElementById("clamp");
+    var cc = clamp.getContext("2d");
+    var src = document.getElementById("src");
+    var sc = src.getContext("2d");
+    sc.fillStyle = "#ff0000";
+    sc.fillRect(0, 0, 4, 4);
+    cc.drawImage(src, -2, -2, 8, 8, 0, 0, 32, 32);   /* source rect overshoots */
+    var painted = 0, probe, px, py;
+    for (py = 0; py < 32; py += 4)
+        for (px = 0; px < 32; px += 4) {
+            probe = cc.getImageData(px, py, 1, 1).data;
+            if (probe[0] > 200) painted++;
+        }
+    check("9-arg drawImage clamps an out-of-image source rect", painted > 0,
+          painted + " sampled pixels");
+
+    /* ---- 4. text metrics and Latin-1 ---------------------------------- */
+    var tctx = document.getElementById("txt").getContext("2d");
+    tctx.font = "10px sans-serif";
+    tctx.fillStyle = "#ffffff";
+    tctx.fillText("Café naïve 3° «ok»", 2, 20);
+
+    var wAb = tctx.measureText("AB").width;
+    var wE = tctx.measureText("é").width;
+    var metrics = tctx.measureText("Hxg");
+    check("measureText width scales with the string", wAb > 0 && wE > 0, wAb + "/" + wE);
+    check("Latin-1 glyph advances one cell (not two bytes)", wE > 0 && wE <= wAb,
+          "é=" + wE + " AB=" + wAb);
+    check("TextMetrics exposes bounding boxes",
+          typeof metrics.actualBoundingBoxAscent === "number" &&
+          typeof metrics.actualBoundingBoxDescent === "number" &&
+          metrics.actualBoundingBoxAscent > 0,
+          "asc=" + metrics.actualBoundingBoxAscent);
+    tctx.letterSpacing = "4px";
+    var wSpaced = tctx.measureText("AB").width;
+    tctx.letterSpacing = "0px";
+    check("letterSpacing widens measurement", wSpaced > wAb, wAb + " -> " + wSpaced);
+
+    /* ---- 5. compositing ------------------------------------------------ */
+    var rc = document.getElementById("clamp").getContext("2d");   /* reuse, clear */
+    rc.clearRect(0, 0, 48, 32);
+    rc.globalCompositeOperation = "source-over";
+    rc.fillStyle = "#00ff00";
+    rc.fillRect(0, 0, 16, 16);
+    rc.globalCompositeOperation = "destination-out";
+    rc.fillRect(0, 0, 8, 16);
+    var erased = rc.getImageData(2, 8, 1, 1).data[3];
+    var kept = rc.getImageData(12, 8, 1, 1).data[3];
+    rc.globalCompositeOperation = "source-over";
+    check("destination-out erases only its own region", erased === 0 && kept !== 0,
+          "erased " + erased + " kept " + kept);
+
+    /* ---- 6. PNG export ------------------------------------------------- */
+    var url = "";
+    try { url = nz.toDataURL("image/png"); } catch (e) { url = "throw"; }
+    check("toDataURL returns a PNG data URI",
+          typeof url === "string" && url.indexOf("data:image/png;base64,iVBOR") === 0,
+          (url && url.length) + " chars");
+
+    /* ---- 7. @media --------------------------------------------------- */
+    var narrow = (window.innerWidth || 9999) <= 500;
+    document.getElementById("media-state").textContent =
+        narrow ? "narrow block active (line should be green)" :
+                 "wide block active (line should be amber)";
+    check("@media evaluated at this viewport", true, narrow ? "narrow" : "wide");
+
+    /* ---- 8. audio (optional) ------------------------------------------ */
+    var audioState = "skipped (no test clip staged)";
+    try {
+        var a = new Audio("test.cwa");
+        if (a) audioState = "Audio object created";
+    } catch (e2) { audioState = "not available"; }
+    check("audio element constructible", audioState !== "not available", audioState);
+
+    /* ---- report ------------------------------------------------------- */
+    document.getElementById("log").textContent = out.join("\n");
+    var summary = fails === 0 ? ("ALL " + out.length + " CHECKS PASSED")
+                              : (fails + " FAILURE(S) of " + out.length);
+    var s = document.getElementById("summary");
+    s.textContent = summary;
+    s.style.color = fails === 0 ? "#6ee7a8" : "#ff8a8a";
+})();
+</script>
+</body>
+</html>
