@@ -292,7 +292,10 @@ fi
 # ================= real build: ELF -> RPX -> SD package ================
 # Fresh content dir per run (no cleanup of old runs needed).
 BUILD="$ROOT/build/wiiu"
-APP="$BUILD/content"
+# (92) Owner layout request: the staged package folder is
+# "cwebview" (not "content") and the WUHB lives INSIDE it, so the
+# whole folder can be copied to sd:/wiiu/apps/cwebview/ as-is.
+APP="$BUILD/cwebview"
 mkdir -p "$BUILD/obj"
 rm -r "$APP" 2>/dev/null || true
 mkdir -p "$APP/assets"
@@ -626,12 +629,12 @@ if [[ -n "$WUHBTOOL" ]]; then
   # direction, 2026-09-23 (33)) - the app loads the web/ folder NEXT
   # TO the package, so the WUHB is code + icon only.
   printf '%s[ 98%%] Packing WUHB (Aroma bundle: rpx only - content lives beside it)%s\n' "$C_BLU" "$C_OFF"
-  if "$WUHBTOOL" "$APP/CWebView.rpx" "$BUILD/CWebView.wuhb" \
+  if "$WUHBTOOL" "$APP/CWebView.rpx" "$APP/CWebView.wuhb" \
       --short-name="$WIIU_SHORTNAME" --name="$WIIU_NAME" \
       --author="$WIIU_AUTHOR" --icon="$APP/icon.png"; then
-    wiiu_ok "[wiiu] WUHB ready: $BUILD/CWebView.wuhb"
+    wiiu_ok "[wiiu] WUHB ready: $APP/CWebView.wuhb"
   else
-    rm -f "$BUILD/CWebView.wuhb"
+    rm -f "$APP/CWebView.wuhb"
     wiiu_warn "[wiiu] wuhbtool failed - the RPX path still works."
   fi
 else

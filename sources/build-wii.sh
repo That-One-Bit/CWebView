@@ -432,6 +432,27 @@ cat > "$STAGE/meta.xml" <<META
 </app>
 META
 
+# (92) Bundle manifest report: the Homebrew Channel shows exactly these
+# values, so print where each one came from.  Missing art is the usual reason
+# a package looks "unbranded" in the HBC grid.
+echo "[wii] ---- bundle manifest (what the Homebrew Channel shows) ----"
+echo "[wii]   name        : ${WII_NAME}"
+echo "[wii]   author      : ${WII_AUTHOR}"
+echo "[wii]   version     : ${WII_VERSION}"
+echo "[wii]   description : ${WII_DESCRIPTION}"
+if [[ -n "$ICON_SRC" ]]; then
+  echo "[wii]   icon        : $ICON_SRC -> $(basename "$STAGE")/icon.png"
+else
+  echo "[wii]   icon        : MISSING - add webapp/wii/icon.png (128x48) or assets/icon-wii.png"
+fi
+if [[ -f "$STAGE/assets/cursor-wii.png" ]]; then
+  echo "[wii]   cursor art  : staged"
+else
+  echo "[wii]   cursor art  : code-drawn arrow (add webapp/wii/cursor.png or assets/cursor-wii.png)"
+fi
+echo "[wii]   override any of these in package.jsonc: name, author, description, icon"
+echo "[wii] ------------------------------------------------------------"
+
 # web content: minified, the same staged copy the other ports ship
 echo "[wii] staging web content ..."
 # (83) shared optimization stage: minify + CWI packing + savings report

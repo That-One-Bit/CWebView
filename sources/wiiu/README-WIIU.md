@@ -199,7 +199,7 @@ own source settles what a directly-loaded app can see
 
 So the supported Cemu route mirrors the hardware SD route:
 
-1. Build: `./build-wiiu.sh -y` -> RPX at `build/wiiu/content/CWebView.rpx`
+1. Build: `./build-wiiu.sh -y` -> RPX at `build/wiiu/cwebview/CWebView.rpx`
    plus the staged content (`web/`, `assets/`, ...) in the same folder.
 2. Copy the staged layout into Cemu's emulated SD card:
    `<Cemu>/mlc01/sdcard/wiiu/apps/CWebView/` must contain
@@ -229,7 +229,7 @@ layout, and the WUHB is only ever produced for the real thing.
 
 `./build-wiiu.sh` now builds the FULL app: shared engine + Wii U
 platform + app loop -> ELF -> `elf2rpl` -> **CWebView.rpx**, staged as
-`build/wiiu/content/` = an `sd:/wiiu/apps/CWebView/` package
+`build/wiiu/cwebview/` = an `sd:/wiiu/apps/cwebview/` package (the WUHB lives inside it)
 (rpx, meta.xml, icon.png, `web/` content, `assets/font.ttf`,
 `cwmenu/default.cwm`).  If
 `wuhbtool` is installed it also packs **CWebView.wuhb** for Aroma.

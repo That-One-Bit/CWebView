@@ -1,3 +1,18 @@
+## 2026-11-22 - Wii U package layout, Wii bundle manifest report
+
+- Wii U staging folder renamed from `build/wiiu/content/` to
+  `build/wiiu/cwebview/`, and the WUHB is now packed INTO that folder
+  (`build/wiiu/cwebview/CWebView.wuhb`) instead of sitting beside it, so the
+  whole folder is the `sd:/wiiu/apps/cwebview/` package (owner request).
+  Cemu SD deploy and the README paths follow the new layout.
+- Wii build prints a bundle manifest report: the name, author, version,
+  description and icon the Homebrew Channel will show, each with the source
+  path it came from, plus an explicit MISSING line when no icon is staged.
+  Cursor art is reported the same way.  Overrides live in `package.jsonc`
+  (`name`, `author`, `description`, `icon`) or as `webapp/wii/icon.png`,
+  `webapp/wii/cursor.png`, `assets/icon-wii.png`, `assets/cursor-wii.png`.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - Full-angle cursor rotation, Wii U audio rate fallback
 
 - Cursor rotation is now continuous (owner request): `CwvCursor.rot_deg` stores
