@@ -1,3 +1,25 @@
+## 2026-11-22 - Built-in Exit button, persistent Wii error screen
+
+Field report: the Wii build could only be left by powering the console off, the
+Wii error screen vanished after ~10s before the message could be read, and CWMenu
+would not open on Wii U (the menu hotkey is L+R+SELECT, or L+R+START depending on
+Settings > Controls > Menu hotkey).
+
+- **Built-in Exit button (93).** `CwvMenuUi` draws an "Exit app" button in the
+  window's bottom-right for EVERY mode, painted independently of the CWM script,
+  so a missing `cwmenu/default.cwm` can never strand the user.  Hit testing runs
+  before any template test, and ports poll `cwv_menu_ui_take_exit()`:
+  Wii calls `GRRLIB_Exit()` then `SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0)`,
+  Wii U stops audio and exits.  Cursor taps reach it on both IR ports.
+- **Wii error screen stays until the page is really ready.**  The 2-second retry
+  used to clear the overlay on any `cwv_host_load()` returning 0, which is also
+  what a still-broken navigation returns; it now requires
+  `cwv_host_status() == CWV_STATUS_READY`.  The overlay text now names the
+  escape route: "HOME opens the menu - Exit app is always in it."
+- Wii gate gained a stub `ogc/system.h` (SYS_RETURNTOMENU, SYS_ResetSystem).
+- Gates: 33 green, `FAILURES=0`.  Cursor rotation confirmed working on hardware
+  by the owner (build 91).
+
 ## 2026-11-22 - Wii U package layout, Wii bundle manifest report
 
 - Wii U staging folder renamed from `build/wiiu/content/` to

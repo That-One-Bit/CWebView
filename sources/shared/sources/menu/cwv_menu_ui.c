@@ -2081,6 +2081,30 @@ static void run_action(CwvMenuUi *ui, const char *action)
 /* input                                                               */
 /* ------------------------------------------------------------------ */
 
+/* (93) Built-in Exit button geometry, in template pixels like every other
+ * hit test.  Sits in the window's bottom-right corner, clear of the footer
+ * rows, and is drawn whether or not a CWM script supplied a template. */
+static void exit_button_rect(const CwvMenuUi *ui, float *bx, float *by,
+                             float *bw, float *bh)
+{
+    const VitaMenuTemplate *tpl = active_template(ui);
+    float x, y, w, h;
+    menu_frame(tpl, &x, &y, &w, &h);
+    *bw = 104.0f;
+    *bh = 30.0f;
+    *bx = x + w - *bw - 16.0f;
+    *by = y + h - *bh - 12.0f;
+}
+
+int cwv_menu_ui_take_exit(CwvMenuUi *ui)
+{
+    int wanted;
+    if (!ui) return 0;
+    wanted = ui->exit_requested;
+    ui->exit_requested = 0;
+    return wanted;
+}
+
 int cwv_menu_ui_touch(CwvMenuUi *ui, int x, int y, int down)
 {
     const VitaMenuTemplate *tpl;
@@ -2095,6 +2119,19 @@ int cwv_menu_ui_touch(CwvMenuUi *ui, int x, int y, int down)
     }
     tpl = active_template(ui);
     menu_frame(tpl, &mx, &my, &mw, &mh);
+
+    /* (93) the built-in Exit button wins over any template hit test */
+    if (down == 1 || down == 0) {
+        float bx, by, bw, bh;
+        exit_button_rect(ui, &bx, &by, &bw, &bh);
+        if ((float)x >= bx && (float)x <= bx + bw &&
+            (float)y >= by && (float)y <= by + bh) {
+            if (down == 1) ui->exit_requested = 1;
+            ui->touch_down = (down == 1);
+            ui->touch_x = x; ui->touch_y = y;
+            return 1;
+        }
+    }
 
     if (down == 1) {
         ui->touch_down = 1;
@@ -2755,6 +2792,19 @@ void cwv_menu_ui_draw(CwvMenuUi *ui, const CwvMenuData *data)
     }
 
     /* mode content */
+    /* (93) Built-in Exit button: drawn for EVERY mode and independent of the
+     * CWM template, so a missing cwmenu/default.cwm can never strand the
+     * user inside the app.  Painted before the switch so mode content cannot
+     * cover it. */
+    {
+        float bx, by, bw, bh;
+        exit_button_rect(ui, &bx, &by, &bw, &bh);
+        paint_rounded_rect(ui, bx, by, bw, bh, 8.0f,
+                           RGBA8(120, 32, 36, 235));
+        paint_text(ui, bx + 16.0f, by + 21.0f,
+                   RGBA8(255, 232, 232, 255), 0.78f, "Exit app");
+    }
+
     switch (ui->mode) {
         case CWV_MENU_MAIN:
             draw_main_menu(ui, ui->host, x, y);

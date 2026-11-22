@@ -256,6 +256,9 @@ typedef struct CwvMenuUi {
         int reps;          /* repeat count badge, 0 = none */
     } console_rows[512];
     int console_row_count;
+    /* (93) Built-in exit affordance: always drawn and always tappable, so a
+     * missing cwmenu/default.cwm can never trap the user in the app. */
+    int exit_requested;
     char console_dump[16640];
 } CwvMenuUi;
 
@@ -291,6 +294,9 @@ void cwv_menu_ui_scroll(CwvMenuUi *ui, float delta);
  * keeps feeding move events with down=2 while the finger is down).
  * Returns 1 when consumed (the port must NOT forward to the page). */
 int cwv_menu_ui_touch(CwvMenuUi *ui, int x, int y, int down);
+/* Returns 1 once after the user activates the built-in Exit button and
+ * clears the latch, so a port can quit exactly once. */
+int cwv_menu_ui_take_exit(CwvMenuUi *ui);
 
 /* Apply the effective (override-aware) theme/scrollbars/zoom/button-wait
  * to the host - the port calls this once per frame while browsing. */

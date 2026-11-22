@@ -1176,6 +1176,12 @@ int main(int argc, char **argv)
             float ms=last_ticks?(float)(now-last_ticks):16.7f;
             menu_fill_live(&live,host,frame,ms);
             cwv_menu_ui_draw(&s_menu,&live);
+            /* (93) built-in Exit button, independent of the CWM script */
+            if (cwv_menu_ui_take_exit(&s_menu)) {
+                fprintf(stderr, "exit: quitting to the Wii U menu\n");
+                cwv_audio_platform_stop();
+                exit(0);
+            }
         }
 #if CWV_CURSOR_ENABLED
         /* The cursor vanishes while ANY CWMenu is open (user direction,

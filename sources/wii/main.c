@@ -31,6 +31,7 @@
 #include "cwv_ime_wii.h"  /* software keyboard (modal, this loop feeds it) */
 #include <grrlib.h>
 #include <ogc/pad.h>
+#include <ogc/system.h>   /* (93) SYS_ResetSystem for Exit app */
 #include <wiiuse/wpad.h>   /* libogc: Wiimote/WPAD lives in wiiuse/, not ogc/ (report 2026-09-26: ogc/wpad.h does not exist) */
 #include <fat.h>
 #include <dirent.h>
@@ -457,7 +458,7 @@ static void wii_draw_boot_screen(void *font)
     lines[1] = "Check the web/ folder next to boot.dol.";
     lines[2] = "Data root: sd:/apps/cwebview/";
     lines[3] = url;
-    lines[4] = "Retrying every 2s... HOME opens the menu.";
+    lines[4] = "HOME opens the menu - Exit app is always in it.";
     cwv_draw_rectangle(0, 0, 640, 480, RGBA8(16, 17, 22, 255));
     for (i = 0; i < 5; i++) {
         if (font)
@@ -800,7 +801,10 @@ int main(int argc, char **argv)
 
         /* Content may appear late on the SD card - retry every 2s. */
         if (s_boot_failed && (frame % 120) == 0) {
-            if (cwv_host_load(s_host, s_entry_url) == 0) {
+            /* (93) Only clear the error screen on a real READY page: it used
+             * to vanish after ~10s while the page was still broken. */
+            if (cwv_host_load(s_host, s_entry_url) == 0 &&
+                cwv_host_status(s_host) == CWV_STATUS_READY) {
                 s_boot_failed = 0;
                 cwv_menu_ui_record_page(&s_menu);
             }
@@ -942,6 +946,12 @@ int main(int argc, char **argv)
         if (cwv_menu_ui_mode(&s_menu) != CWV_MENU_CLOSED) {
             wii_fill_live(&live, frame);
             cwv_menu_ui_draw(&s_menu, &live);
+            /* (93) Built-in Exit button: works with or without default.cwm */
+            if (cwv_menu_ui_take_exit(&s_menu)) {
+                wii_log("exit: returning to the Wii Menu", NULL);
+                GRRLIB_Exit();
+                SYS_ResetSystem(SYS_RETURNTOMENU, 0, 0);
+            }
         }
 #if CWV_CURSOR_ENABLED
         /* The cursor vanishes while ANY CWMenu is open (user direction,
