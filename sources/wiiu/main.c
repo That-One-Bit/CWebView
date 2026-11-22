@@ -43,6 +43,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <strings.h>
+#include <math.h>
 #include <string.h>
 #include <dirent.h>
 #include <sys/stat.h>
@@ -276,6 +277,13 @@ static void draw_boot_screen(void *font)
  * pixels; the platform seam fits both page and menu to 854x480. */
 static CwvMenuUi s_menu;
 static CwvCursor s_cursor;              /* Wiimote IR cursor, drawn last */
+
+/* (89) pinch-zoom state: two fingers, tracked by SDL finger id. */
+static long long pinch_id[2] = { -1, -1 };
+static int pinch_x[2], pinch_y[2];
+static int pinch_active;
+static float pinch_base = 1.0f, pinch_zoom = 1.0f;
+static Uint32 pinch_ms;
 static CwvMenuPaint s_menu_paint;
 static CwvMenuPlatformOps s_menu_ops;
 static SDL_Renderer *g_menu_renderer;
@@ -764,6 +772,71 @@ int main(int argc, char **argv)
                         ev.type == SDL_FINGERUP ? 0 : 2);
                     break;
                 }
+                /* (89) two-finger pinch zoom.  Fingers are tracked by
+                 * SDL finger id so a second finger never corrupts the
+                 * single-finger scroll gesture. */
+                {
+                    long long fid = (long long)ev.tfinger.fingerId;
+                    int slot = -1, k;
+                    if (pinch_id[0] == fid) slot = 0;
+                    else if (pinch_id[1] == fid) slot = 1;
+                    if (ev.type == SDL_FINGERDOWN) {
+                        if (slot < 0) {
+                            if (pinch_id[0] < 0) slot = 0;
+                            else if (pinch_id[1] < 0) slot = 1;
+                        }
+                        if (slot >= 0) {
+                            pinch_id[slot] = fid;
+                            pinch_x[slot] = px;
+                            pinch_y[slot] = py;
+                        }
+                        if (pinch_id[0] >= 0 && pinch_id[1] >= 0) {
+                            float dx = (float)(pinch_x[1] - pinch_x[0]);
+                            float dy = (float)(pinch_y[1] - pinch_y[0]);
+                            pinch_base = sqrtf(dx * dx + dy * dy);
+                            pinch_zoom = cwv_host_zoom(host);
+                            pinch_active = 1;
+                            finger_down = 0;      /* no scroll while pinching */
+                            finger_dragging = 0;
+                            break;
+                        }
+                    } else if (ev.type == SDL_FINGERMOTION) {
+                        if (slot >= 0) {
+                            pinch_x[slot] = px;
+                            pinch_y[slot] = py;
+                        }
+                        if (pinch_active && pinch_base > 8.0f) {
+                            float dx = (float)(pinch_x[1] - pinch_x[0]);
+                            float dy = (float)(pinch_y[1] - pinch_y[0]);
+                            float dist = sqrtf(dx * dx + dy * dy);
+                            float want = pinch_zoom * (dist / pinch_base);
+                            Uint32 now = SDL_GetTicks();
+                            if (want < 0.5f) want = 0.5f;
+                            if (want > 3.0f) want = 3.0f;
+                            /* (89) relayout is expensive on Wii U: apply
+                             * at most one zoom step every 40 ms. */
+                            if (now - pinch_ms >= 40) {
+                                pinch_ms = now;
+                                if (fabsf(want - cwv_host_zoom(host)) > 0.01f)
+                                    (void)cwv_host_set_zoom(host, want);
+                            }
+                        }
+                        break;
+                    } else if (ev.type == SDL_FINGERUP) {
+                        if (slot >= 0) {
+                            pinch_id[slot] = -1;
+                        }
+                        if (pinch_active) {
+                            if (pinch_id[0] < 0 || pinch_id[1] < 0) {
+                                pinch_active = 0;
+                                pinch_id[0] = pinch_id[1] = -1;
+                                finger_down = 0;
+                                finger_dragging = 0;
+                            }
+                            break;   /* swallow the tap that ends a pinch */
+                        }
+                    }
+                }
                 if (ev.type == SDL_FINGERDOWN) {
                     finger_down = 1;
                     finger_dragging = 0;
@@ -1065,9 +1138,22 @@ int main(int argc, char **argv)
                                 py *= 720.0f;
                             }
                         }
-                        cwv_cursor_place(&s_cursor,
-                            px * (960.0f / 1280.0f),
-                            py * (544.0f / 720.0f), 960, 544);
+                        float vx = px * (960.0f / 1280.0f);
+                        float vy = py * (544.0f / 720.0f);
+                        /* (89) A Wiimote pointed away from the screen
+                         * reports a clamped edge position, which used to
+                         * park the cursor in the top-left corner.  Treat
+                         * anything on the outermost pixel ring as "not
+                         * pointing" so the cursor disappears instead. */
+                        if (vx > 0.5f && vy > 0.5f &&
+                            vx < 959.5f && vy < 543.5f) {
+                            cwv_cursor_place(&s_cursor, vx, vy, 960, 544);
+                            /* (90) KPAD angle is radians around the point axis */
+                            cwv_cursor_set_rotation(&s_cursor,
+                                k.angle.x * 57.29578f);
+                        } else {
+                            pointing = 0;
+                        }
                     }
                 }
             }

@@ -1,3 +1,63 @@
+## 2026-11-21 - Wii entry recovery + diagnostics, cursor rotation, pinch zoom
+
+Field report: the Wii build reached the engine but the page and CWM both failed
+to load (`file:///sd:/apps/cwebview/web/index.html`, backend rc=-3), the Wii U
+cursor snapped to the top-left outside the viewport, and zoom was slow.
+
+- Wii entry resolution is now self-healing: it probes `web/index.html`,
+  `web/index.htm`, `index.html`, `web/Index.html` and then one level of wrapper
+  directory (`<root>/<dir>/web/index.html`), which covers an SD card unpacked one
+  folder too deep.  The chosen URL is logged.
+- Wii boot diagnostics log argv[0], the resolved app root, the entry URL, whether
+  both index spellings open, and the first twelve app-root entries.  `wii_log`
+  takes one formatted message, so the lines are pre-formatted (this also fixes
+  the Wii gate).
+- Cursor is never drawn outside the viewport on Wii or Wii U: the outermost pixel
+  ring counts as "not pointing", so the cursor hides instead of sticking to a
+  corner (owner decision).
+- Cursor rotation (owner request): `cwv_cursor_set_rotation()` snaps to 90 degree
+  quadrants and rotates the code-drawn arrow, so a Wiimote rolled left points
+  left while its position stays put.  Wii feeds it `ir.angle`, Wii U feeds
+  `KPADStatus.angle`.  PNG cursor art still draws unrotated - rotated texture
+  draws are the next step.
+- Pinch zoom: Wii U tracks fingers by SDL finger id (a second finger no longer
+  corrupts scrolling) and applies at most one zoom step per 40 ms because each
+  step re-lays out the page; Vita uses the second touch report with a 5% dead
+  band.  Windows keeps Ctrl+wheel.
+- Finding: page taps and buttons do reach the host; page TEXT entry does not
+  exist anywhere in the engine yet (no host text-input API).
+
+## 2026-11-21 - Wii boot diagnostics, cursor viewport bounds, pinch zoom
+
+Field reports from the console pass (86-88): the Wii build cannot find its
+index page, CWM fails to load as well, the Wii U cursor parks in the top-left
+corner, page text input does nothing, and zooming on Wii U is slow.
+
+- **Wii boot diagnostics (89).** The initial-load failure now logs argv[0],
+  the resolved app root, the entry URL, whether `<root>/web/index.html` and
+  `<root>/index.html` exist, and the first entries of the app-root directory.
+  A missing page and a missing CWM share one cause (the app root), so the
+  dump names the folder the engine actually resolved instead of only the
+  load return code.
+- **Cursor is not drawn outside the viewport (89).** Both IR ports clamped an
+  off-screen pointer to the screen edge, which parked the cursor in the
+  top-left corner.  The outermost pixel ring now counts as "not pointing" and
+  the cursor is hidden, as requested.
+- **Two-finger pinch zoom (89).** Wii U tracks fingers by SDL finger id, so a
+  second finger no longer corrupts the single-finger scroll gesture; zoom is
+  applied at most once every 40 ms because each step re-lays out the page.
+  Vita reads `report[1]` and applies the same ratio with a 5% dead-band.
+  Windows already had Ctrl+wheel (`sources/win/main.c`), so no change there.
+- **Page text input is missing engine-wide, not broken on Wii U.** There is no
+  host text-input API and no per-port character path: taps and focus work, but
+  typing into a page field cannot reach the document.  The Wii's software
+  keyboard is wired to the URL bar only.  Tracked as the next feature.
+- Cursor *rotation* is not implemented: the cursor API has no rotation concept
+  and the engine has no display-rotation mode, so the request needs a
+  definition of what the art should rotate against.
+
+All gates green (`FAILURES=0`).
+
 ## 2026-11-15 - Latin-1 font coverage, code-point text, device smoke page
 
 Requested: more glyphs in the bitmap font, and a smoke page for the 86/87

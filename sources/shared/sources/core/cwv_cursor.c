@@ -165,23 +165,50 @@ void cwv_cursor_show(CwvCursor *c, int visible)
 
 /* Code-drawn fallback arrow: a white triangle with a dark edge, tip at
  * (x, y).  Built from the rect primitive only - every port has it. */
+void cwv_cursor_set_rotation(CwvCursor *c, float degrees)
+{
+    int quad;
+    if (!c) return;
+    while (degrees < 0.0f) degrees += 360.0f;
+    while (degrees >= 360.0f) degrees -= 360.0f;
+    quad = (int)((degrees + 45.0f) / 90.0f) & 3;
+    c->rot = quad;
+}
+
+int cwv_cursor_rotation(const CwvCursor *c) { return c ? c->rot : 0; }
+
+/* One axis-aligned rect, offset (dx,dy) from the tip, rotated by quadrant.
+ * A 90 degree turn keeps rects axis-aligned, so no polygon work is needed. */
+static void rect_rot(const CwvCursor *c, float dx, float dy,
+                     float w, float h, unsigned color)
+{
+    float nx, ny, nw, nh;
+    switch (c->rot & 3) {
+    case 1:  nx = c->x - dy - h; ny = c->y + dx;     nw = h; nh = w; break;
+    case 2:  nx = c->x - dx - w; ny = c->y - dy - h; nw = w; nh = h; break;
+    case 3:  nx = c->x + dy;     ny = c->y - dx - w; nw = h; nh = w; break;
+    default: nx = c->x + dx;     ny = c->y + dy;     nw = w; nh = h; break;
+    }
+    cwv_draw_rectangle(nx, ny, nw, nh, color);
+}
+
 static void cursor_arrow(const CwvCursor *c, unsigned fill, unsigned edge,
                          float grow)
 {
     int j;
     for (j = 0; j < 13; j++) {
-        float top   = c->y + 2.0f * (float)j - grow;
-        float left  = c->x + 0.4f * (float)j - grow;
+        float dy    = 2.0f * (float)j - grow;
+        float dx    = 0.4f * (float)j - grow;
         float width = 13.0f - 0.5f * (float)j + grow * 2.0f;
         if (width <= 0.0f) break;
-        cwv_draw_rectangle(left, top, width, 2.0f + grow * 2.0f, edge);
+        rect_rot(c, dx, dy, width, 2.0f + grow * 2.0f, edge);
     }
     for (j = 0; j < 13; j++) {
-        float top   = c->y + 2.0f * (float)j;
-        float left  = c->x + 0.4f * (float)j;
+        float dy    = 2.0f * (float)j;
+        float dx    = 0.4f * (float)j;
         float width = 13.0f - 0.5f * (float)j;
         if (width <= 0.0f) break;
-        cwv_draw_rectangle(left, top, width, 2.0f, fill);
+        rect_rot(c, dx, dy, width, 2.0f, fill);
     }
 }
 

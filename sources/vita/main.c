@@ -17,6 +17,7 @@
 #include <stdio.h>
 #include <stdarg.h>
 #include <psp2/display.h>
+#include <math.h>
 #include <string.h>
 #include <strings.h>
 #include <stdlib.h>
@@ -355,6 +356,13 @@ static void page_button_reset_all(void){ memset(g_page_wait,0,sizeof(g_page_wait
  * The rear pad is read like the front one but only drives the cursor;
  * taps on release go through the same menu/page dispatch as a front tap. */
 static CwvCursor g_cursor;
+
+/* (89) two-finger pinch zoom.  A second finger latches the gesture and
+ * cancels any single-finger page drag; the zoom is applied in ~5% steps so
+ * the (expensive) relayout runs a few times per gesture, not per frame. */
+static int   vita_pinch_active;
+static float vita_pinch_base = 1.0f;
+static float vita_pinch_zoom = 1.0f;
 static int g_kbm_mouse_present;   /* last BT-mouse poll result (one poll per frame) */
 static int g_cursor_down, g_cursor_down_x, g_cursor_down_y;
 /* Cursor page mode (VCM_CURSOR) tap state - kept separate so the back
@@ -4400,6 +4408,27 @@ int main(void)
                     }
                     scroll_touch_active=0;
                     scroll_touch_x=-1;
+                    vita_pinch_active=0;   /* (89) gesture ended */
+                }else if(touch.reportNum>=2){
+                    /* (89) pinch zoom: distance ratio against the zoom the
+                     * gesture started from. */
+                    float dx=(float)(touch.report[1].x-touch.report[0].x);
+                    float dy=(float)(touch.report[1].y-touch.report[0].y);
+                    float dist=sqrtf(dx*dx+dy*dy);
+                    if(!vita_pinch_active){
+                        vita_pinch_active=1;
+                        vita_pinch_base=dist;
+                        vita_pinch_zoom=cwv_host_zoom(host);
+                        scroll_touch_active=0;
+                        scrollbar_drag_axis=0;
+                        (void)cwv_host_pointer_cancel(host);
+                    }else if(vita_pinch_base>8.0f){
+                        float want=vita_pinch_zoom*(dist/vita_pinch_base);
+                        if(want<0.5f) want=0.5f;
+                        if(want>3.0f) want=3.0f;
+                        if(fabsf(want-cwv_host_zoom(host))>0.05f)
+                            (void)cwv_host_set_zoom(host,want);
+                    }
                 }else if(active){
                     scroll_touch_active=1; scroll_touch_x=px; scroll_touch_y=py;
                     int was_active=previousTouch.reportNum>0;

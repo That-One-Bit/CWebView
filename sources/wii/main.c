@@ -69,6 +69,7 @@ static CwvMenuPlatformOps s_menu_ops;
 static void *s_menu_font;
 static int s_running = 1;
 static char s_entry_url[1024];
+static char g_wii_argv0[512];   /* (89) for boot diagnostics */
 static int s_boot_failed;
 
 /* ------------------------------------------------------------------ */
@@ -566,6 +567,8 @@ int main(int argc, char **argv)
      * app0: stays Vita-only; the engine's URL space points at this
      * real folder so the URL bar stays honest. */
     cwv_wii_app_root_init(argc > 0 ? argv[0] : NULL);
+    if (argc > 0 && argv[0])
+        snprintf(g_wii_argv0, sizeof(g_wii_argv0), "%s", argv[0]);
     {
         const char *root = cwv_wii_app_root();
         snprintf(s_url_root, sizeof(s_url_root), "file:///%s", root);
@@ -673,6 +676,56 @@ int main(int argc, char **argv)
     /* The URL names the package's own folder (app0: is Vita-only). */
     snprintf(s_entry_url, sizeof(s_entry_url), "%s/%s",
              cwv_platform_url_root(), entry_page);
+
+    /* (90) Self-healing entry resolution.  An SD layout with one extra
+     * wrapper folder (apps/cwebview/<release>/web/...) or a capitalised /
+     * .htm index used to boot to a black screen and a console error.  Probe
+     * the usual spellings, then one level of wrapper directory, and use the
+     * first that opens.  Diagnostics still run when nothing matches. */
+    if (!(argc > 1 && argv[1][0])) {
+        static const char *cands[] = { "web/index.html", "web/index.htm",
+                                       "index.html", "web/Index.html" };
+        const char *app_root = cwv_wii_app_root();
+        char probe[420];
+        FILE *pf;
+        int ci, found = 0;
+        for (ci = 0; ci < 4 && !found; ci++) {
+            snprintf(probe, sizeof(probe), "%s/%s", app_root, cands[ci]);
+            pf = fopen(probe, "rb");
+            if (pf) {
+                fclose(pf);
+                found = 1;
+                snprintf(entry_page, sizeof(entry_page), "%s", cands[ci]);
+            }
+        }
+        if (!found) {
+            DIR *d = opendir(app_root);
+            if (d) {
+                struct dirent *e;
+                while ((e = readdir(d)) != NULL) {
+                    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+                        continue;
+                    snprintf(probe, sizeof(probe), "%s/%s/web/index.html",
+                             app_root, e->d_name);
+                    pf = fopen(probe, "rb");
+                    if (pf) {
+                        fclose(pf);
+                        found = 1;
+                        snprintf(entry_page, sizeof(entry_page),
+                                 "%s/web/index.html", e->d_name);
+                        break;
+                    }
+                }
+                closedir(d);
+            }
+        }
+        if (found) {
+            snprintf(s_entry_url, sizeof(s_entry_url), "%s/%s",
+                     cwv_platform_url_root(), entry_page);
+            wii_log("boot: entry resolved by probe", NULL);
+            wii_log(s_entry_url, NULL);
+        }
+    }
     wii_log("boot: CWebView Wii 640x480, page (from s_entry_url) below", NULL);
     wii_log(s_entry_url, NULL);
     (void)entry_src;
@@ -682,6 +735,41 @@ int main(int argc, char **argv)
         if (load_rc != 0) {
             char msg[512];
             s_boot_failed = 1;
+            /* (89) A missing index page is almost always a staging or
+             * SD-layout mistake, and the console line alone never said
+             * which paths were tried.  Dump the app root, the entry URL
+             * and what is actually on the card. */
+            {
+                const char *root = cwv_wii_app_root();
+                char probe[400];
+                FILE *f;
+                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG argv0=%s", g_wii_argv0); wii_log(diag, NULL); }
+                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG app_root=%s", root); wii_log(diag, NULL); }
+                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG entry_url=%s", s_entry_url); wii_log(diag, NULL); }
+                snprintf(probe, sizeof(probe), "%s/web/index.html", root);
+                f = fopen(probe, "rb");
+                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG %s -> %s", probe, f ? "FOUND" : "MISSING"); wii_log(diag, NULL); }
+                if (f) fclose(f);
+                snprintf(probe, sizeof(probe), "%s/index.html", root);
+                f = fopen(probe, "rb");
+                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG %s -> %s", probe, f ? "FOUND" : "MISSING"); wii_log(diag, NULL); }
+                if (f) fclose(f);
+                {
+                    DIR *d = opendir(root);
+                    if (!d) wii_log("DIAG cannot open app root directory", NULL);
+                    else {
+                        struct dirent *e;
+                        int n = 0;
+                        while ((e = readdir(d)) && n < 12) {
+                            if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
+                                continue;
+                            { char diag[400]; snprintf(diag, sizeof(diag), "DIAG root entry: %s", e->d_name); wii_log(diag, NULL); }
+                            n++;
+                        }
+                        closedir(d);
+                    }
+                }
+            }
             snprintf(msg, sizeof(msg), "ERROR: initial page load failed (rc=%d): %s",
                      load_rc, cwv_host_last_error(s_host));
             wii_log(msg, NULL);
@@ -723,11 +811,20 @@ int main(int argc, char **argv)
          * pointer is the primary input, matching the Wii Menu). */
         wpad = WPAD_Data(WPAD_CHAN_0);
         if (wpad && wpad->ir.valid) {
-            pointing = 1;
             px = wpad->ir.x;
             py = wpad->ir.y;
-            cwv_cursor_place(&s_cursor, (float)px, (float)py,
-                             WII_SCREEN_W, WII_SCREEN_H);
+            /* (89) A Wiimote aimed away from the sensor bar keeps
+             * ir.valid set and clamps x/y to the screen edge, which parked
+             * the cursor in a corner.  The outermost ring is treated as
+             * "not pointing" so the cursor is not drawn at all. */
+            if (px > 0 && py > 0 &&
+                px < WII_SCREEN_W - 1 && py < WII_SCREEN_H - 1) {
+                pointing = 1;
+                cwv_cursor_place(&s_cursor, (float)px, (float)py,
+                                 WII_SCREEN_W, WII_SCREEN_H);
+                /* (90) roll the art with the remote: buttons up = 0, left = 90 */
+                cwv_cursor_set_rotation(&s_cursor, wpad->ir.angle);
+            }
         }
         cwv_cursor_show(&s_cursor, pointing);
 #endif
