@@ -100,7 +100,7 @@ extern void resolve_url(const char *base, const char *ref, char *out, size_t cap
 #define VW_CONSOLE_LINE   256
 #define VW_MAX_TIMERS      16
 #define VW_MAX_RAF         8     /* (97) rAF callbacks per frame */
-#define VW_MAX_LISTENERS   64
+#define VW_MAX_LISTENERS  128
 
 /* The renderer-side half of the JS runtime.  The other half (functions,
  * timers, listeners) lives inside the Duktape heap, referenced by string
@@ -143,7 +143,8 @@ struct CwvJs {
     /* "activate" listeners: node index -> callback, stored the same way
      * under the JS global "__vw_events". */
     struct {
-        int node_index;
+        int node_index;      /* element index, or -1 for window/document */
+        char type[16];       /* (99) "click", "keydown", "custom", ... */
         char fn_key[16];
     } listeners[VW_MAX_LISTENERS];
     int listener_count;
@@ -3479,14 +3480,272 @@ static duk_ret_t js_el_get_context(duk_context *ctx) {
     return 1;
 }
 
+/* (99) defined further down, with the click path */
+static duk_ret_t vw_event_prevent_default(duk_context *ctx);
+static duk_ret_t vw_event_stop_propagation(duk_context *ctx);
+static int js_dispatch(CwvRenderer *r, int node_index, const char *type,
+                       const char *key, const char *code, int key_code,
+                       double cx, double cy, int repeat);
+
+/* ---- (99) localStorage ---------------------------------------------------
+ * A persistent key/value store in the app folder (cwv_platform_path_root()):
+ * "key=value" lines, percent-escaped so values may hold any character.  On a
+ * read-only root (Vita app0:) writes fail silently and the values still live
+ * for the session, which is what a browser does in private mode. */
+#define CWV_LS_MAX      48
+#define CWV_LS_KEY      64
+#define CWV_LS_VALUE    512
+struct CwvLocalStorage {
+    int loaded;
+    int count;
+    struct { char key[CWV_LS_KEY]; char value[CWV_LS_VALUE]; } items[CWV_LS_MAX];
+};
+static struct CwvLocalStorage g_ls;
+
+static void ls_path(char *out, size_t cap) {
+    const char *root = cwv_platform_path_root();
+    snprintf(out, cap, "%s/cwv_storage.txt", root ? root : ".");
+}
+
+static void ls_unescape(char *s) {
+    char *w = s;
+    const char *r = s;
+    while (*r) {
+        if (r[0] == '%' && r[1] && r[2]) {
+            int hi = r[1] <= '9' ? r[1] - '0' : (r[1] | 32) - 'a' + 10;
+            int lo = r[2] <= '9' ? r[2] - '0' : (r[2] | 32) - 'a' + 10;
+            *w++ = (char)((hi << 4) | lo);
+            r += 3;
+        } else {
+            *w++ = *r++;
+        }
+    }
+    *w = 0;
+}
+
+static void ls_load(void) {
+    FILE *f;
+    char path[320], line[CWV_LS_KEY + CWV_LS_VALUE + 8];
+    if (g_ls.loaded) return;
+    g_ls.loaded = 1;
+    g_ls.count = 0;
+    ls_path(path, sizeof(path));
+    f = fopen(path, "rb");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f) && g_ls.count < CWV_LS_MAX) {
+        char *eq = strchr(line, '=');
+        size_t n;
+        if (!eq) continue;
+        *eq = 0;
+        n = strlen(line);
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+        n = strlen(eq + 1);
+        while (n && (eq[1 + n - 1] == '\n' || eq[1 + n - 1] == '\r')) eq[1 + --n] = 0;
+        snprintf(g_ls.items[g_ls.count].key, CWV_LS_KEY, "%s", line);
+        ls_unescape(eq + 1);
+        snprintf(g_ls.items[g_ls.count].value, CWV_LS_VALUE, "%s", eq + 1);
+        g_ls.count++;
+    }
+    fclose(f);
+}
+
+static void ls_save(void) {
+    FILE *f;
+    char path[320];
+    int i;
+    ls_path(path, sizeof(path));
+    f = fopen(path, "wb");
+    if (!f) return;                       /* read-only root: session only */
+    for (i = 0; i < g_ls.count; i++) {
+        const unsigned char *v = (const unsigned char *)g_ls.items[i].value;
+        fprintf(f, "%s=", g_ls.items[i].key);
+        while (*v) {
+            if (*v < 0x20 || *v == '%' || *v == 0x7f) fprintf(f, "%%%02X", *v);
+            else fputc(*v, f);
+            v++;
+        }
+        fputc('\n', f);
+    }
+    fclose(f);
+}
+
+static int ls_index(const char *key) {
+    int i;
+    ls_load();
+    for (i = 0; i < g_ls.count; i++)
+        if (!strcmp(g_ls.items[i].key, key)) return i;
+    return -1;
+}
+
+static duk_ret_t js_ls_get_item(duk_context *ctx) {
+    const char *key = duk_to_string(ctx, 0);
+    int i = key ? ls_index(key) : -1;
+    if (i < 0) { duk_push_null(ctx); return 1; }
+    duk_push_string(ctx, g_ls.items[i].value);
+    return 1;
+}
+
+static duk_ret_t js_ls_set_item(duk_context *ctx) {
+    const char *key = duk_to_string(ctx, 0);
+    const char *value = duk_to_string(ctx, 1);
+    int i;
+    if (!key || !*key) return 0;
+    i = ls_index(key);
+    if (i < 0) {
+        if (g_ls.count >= CWV_LS_MAX) return 0;
+        i = g_ls.count++;
+        snprintf(g_ls.items[i].key, CWV_LS_KEY, "%s", key);
+    }
+    snprintf(g_ls.items[i].value, CWV_LS_VALUE, "%s", value ? value : "");
+    ls_save();
+    return 0;
+}
+
+static duk_ret_t js_ls_remove_item(duk_context *ctx) {
+    const char *key = duk_to_string(ctx, 0);
+    int i = key ? ls_index(key) : -1;
+    if (i >= 0) {
+        int j;
+        for (j = i; j + 1 < g_ls.count; j++) g_ls.items[j] = g_ls.items[j + 1];
+        g_ls.count--;
+        ls_save();
+    }
+    return 0;
+}
+
+static duk_ret_t js_ls_clear(duk_context *ctx) {
+    (void)ctx;
+    ls_load();
+    g_ls.count = 0;
+    ls_save();
+    return 0;
+}
+
+static duk_ret_t js_ls_key(duk_context *ctx) {
+    int i = duk_get_int_default(ctx, 0, -1);
+    ls_load();
+    if (i < 0 || i >= g_ls.count) { duk_push_null(ctx); return 1; }
+    duk_push_string(ctx, g_ls.items[i].key);
+    return 1;
+}
+
+static duk_ret_t js_ls_length(duk_context *ctx) {
+    ls_load();
+    duk_push_int(ctx, g_ls.count);
+    return 1;
+}
+
+/* (99) window/document-level listeners: node_index -1 is the "global" scope.
+ * This is the hook a ModKit shim uses to inject console keys into a page. */
+static duk_ret_t js_global_add_event_listener(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    const char *event = duk_to_string(ctx, 0);
+    char key[16];
+    if (!r || !r->js || !event || !*event) { duk_push_false(ctx); return 1; }
+    if (!duk_is_function(ctx, 1) || r->js->listener_count >= VW_MAX_LISTENERS) {
+        duk_push_false(ctx);
+        return 1;
+    }
+    snprintf(key, sizeof(key), "e%d", r->js->listener_count);
+    duk_push_global_object(ctx);
+    duk_get_prop_string(ctx, -1, "__vw_events");
+    duk_dup(ctx, 1);
+    duk_put_prop_string(ctx, -2, key);
+    duk_pop_2(ctx);
+    r->js->listeners[r->js->listener_count].node_index = -1;
+    snprintf(r->js->listeners[r->js->listener_count].type,
+             sizeof(r->js->listeners[0].type), "%s", event);
+    snprintf(r->js->listeners[r->js->listener_count].fn_key,
+             sizeof(r->js->listeners[0].fn_key), "%s", key);
+    r->js->listener_count++;
+    duk_push_true(ctx);
+    return 1;
+}
+
+static duk_ret_t js_global_remove_event_listener(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    const char *event = duk_to_string(ctx, 0);
+    int i;
+    if (!r || !r->js || !event) return 0;
+    for (i = 0; i < r->js->listener_count; i++) {
+        if (r->js->listeners[i].node_index != -1) continue;
+        if (strcmp(r->js->listeners[i].type, event)) continue;
+        r->js->listeners[i].node_index = -2;   /* removed */
+    }
+    return 0;
+}
+
+/* dispatchEvent(ev): reads type/key/code/keyCode/clientX/clientY off any
+ * object, so both `new KeyboardEvent(...)` and a plain object literal work. */
+static duk_ret_t js_global_dispatch_event(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    const char *type, *key = NULL, *code = NULL;
+    int key_code = 0;
+    double cx = 0.0, cy = 0.0;
+    if (!r || !r->js || !duk_is_object(ctx, 0)) { duk_push_false(ctx); return 1; }
+    duk_get_prop_string(ctx, 0, "type");
+    type = duk_is_string(ctx, -1) ? duk_get_string(ctx, -1) : NULL;
+    duk_pop(ctx);
+    if (!type || !*type) { duk_push_false(ctx); return 1; }
+    duk_get_prop_string(ctx, 0, "key");
+    if (duk_is_string(ctx, -1)) key = duk_get_string(ctx, -1);
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, "code");
+    if (duk_is_string(ctx, -1)) code = duk_get_string(ctx, -1);
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, "keyCode");
+    key_code = duk_get_int_default(ctx, -1, 0);
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, "clientX");
+    cx = duk_get_number_default(ctx, -1, 0.0);
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, "clientY");
+    cy = duk_get_number_default(ctx, -1, 0.0);
+    duk_pop(ctx);
+    duk_push_boolean(ctx, js_dispatch(r, -1, type, key, code, key_code,
+                                      cx, cy, 0) ? 0 : 1);
+    return 1;
+}
+
+/* new KeyboardEvent(type, {key, code, keyCode}) / new Event(type) /
+ * new CustomEvent(type, {detail}) - enough shape for shims and tests. */
+static duk_ret_t js_event_ctor(duk_context *ctx) {
+    const char *type = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "";
+    duk_push_object(ctx);
+    duk_push_string(ctx, type);
+    duk_put_prop_string(ctx, -2, "type");
+    if (duk_is_object(ctx, 1)) {
+        static const char *copied[] = {"key", "code", "keyCode", "which",
+                                       "clientX", "clientY", "detail", "bubbles",
+                                       "cancelable"};
+        size_t i;
+        for (i = 0; i < sizeof(copied) / sizeof(copied[0]); i++) {
+            duk_get_prop_string(ctx, 1, copied[i]);
+            if (!duk_is_undefined(ctx, -1))
+                duk_put_prop_string(ctx, -2, copied[i]);
+            else
+                duk_pop(ctx);
+        }
+    }
+    duk_push_boolean(ctx, 0);
+    duk_put_prop_string(ctx, -2, "defaultPrevented");
+    duk_push_c_function(ctx, vw_event_prevent_default, 0);
+    duk_put_prop_string(ctx, -2, "preventDefault");
+    duk_push_c_function(ctx, vw_event_stop_propagation, 0);
+    duk_put_prop_string(ctx, -2, "stopPropagation");
+    return 1;
+}
+
 static duk_ret_t js_el_add_event_listener(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
     const char *event = duk_to_string(ctx, 0);
     if (!r || !r->js || idx < 0 || idx >= r->node_count) { duk_push_false(ctx); return 1; }
-    /* Standard DOM: the activation event is "click" ("activate" was a
-       non-standard alias and is gone). */
-    if (strcmp(event, "click")) {
+    /* (99) Any event type is accepted.  The engine raises click, keydown,
+     * keyup, keypress, pointer/mouse/touch events and whatever a mod dispatches
+     * itself through dispatchEvent(); an unknown type is simply never fired,
+     * which is what a browser does too. */
+    if (!event || !*event) {
         duk_push_false(ctx);
         return 1;
     }
@@ -3504,6 +3763,8 @@ static duk_ret_t js_el_add_event_listener(duk_context *ctx) {
     duk_put_prop_string(ctx, -2, key);
     duk_pop_2(ctx);
     r->js->listeners[r->js->listener_count].node_index = idx;
+    snprintf(r->js->listeners[r->js->listener_count].type,
+             sizeof(r->js->listeners[0].type), "%s", event);
     snprintf(r->js->listeners[r->js->listener_count].fn_key,
              sizeof(r->js->listeners[0].fn_key), "%s", key);
     r->js->listener_count++;
@@ -4131,6 +4392,9 @@ static const JsFn JS_GLOBAL_METHODS[] = {
     { "setInterval",   js_set_interval },
     { "clearTimeout",  js_clear_timer },
     { "clearInterval", js_clear_timer },
+    { "addEventListener",       js_global_add_event_listener },
+    { "removeEventListener",    js_global_remove_event_listener },
+    { "dispatchEvent",          js_global_dispatch_event },
     { "requestAnimationFrame",  js_request_animation_frame },
     { "cancelAnimationFrame",   js_cancel_animation_frame },
 };
@@ -4284,6 +4548,42 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_prop_string(ctx, -2, "devicePixelRatio");
     duk_push_number(ctx, 1.0);            /* bare global, as in Chrome */
     duk_put_global_string(ctx, "devicePixelRatio");
+    /* (99) localStorage */
+    duk_push_object(ctx);
+    duk_push_c_function(ctx, js_ls_get_item, 1);
+    duk_put_prop_string(ctx, -2, "getItem");
+    duk_push_c_function(ctx, js_ls_set_item, 2);
+    duk_put_prop_string(ctx, -2, "setItem");
+    duk_push_c_function(ctx, js_ls_remove_item, 1);
+    duk_put_prop_string(ctx, -2, "removeItem");
+    duk_push_c_function(ctx, js_ls_clear, 0);
+    duk_put_prop_string(ctx, -2, "clear");
+    duk_push_c_function(ctx, js_ls_key, 1);
+    duk_put_prop_string(ctx, -2, "key");
+    duk_push_c_function(ctx, js_ls_length, 0);
+    duk_put_prop_string(ctx, -2, "length");
+    duk_dup(ctx, -1);
+    duk_put_prop_string(ctx, -3, "localStorage");
+    duk_put_global_string(ctx, "localStorage");
+    /* (99) event constructors, on window AND as bare globals (Chrome has
+     * both, and shims call the bare name) */
+    {
+        static const char *ctors[] = {"Event", "KeyboardEvent", "CustomEvent"};
+        size_t ci;
+        for (ci = 0; ci < sizeof(ctors) / sizeof(ctors[0]); ci++) {
+            duk_push_c_function(ctx, js_event_ctor, DUK_VARARGS);
+            duk_dup(ctx, -1);
+            duk_put_prop_string(ctx, -3, ctors[ci]);   /* window.<name> */
+            duk_put_global_string(ctx, ctors[ci]);     /* bare global */
+        }
+    }
+    /* (99) window.addEventListener / dispatchEvent and the event ctors */
+    duk_push_c_function(ctx, js_global_add_event_listener, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "addEventListener");
+    duk_push_c_function(ctx, js_global_remove_event_listener, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "removeEventListener");
+    duk_push_c_function(ctx, js_global_dispatch_event, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "dispatchEvent");
     /* (96) DOMMatrix: getTransform() returns one, setTransform() takes one */
     duk_push_c_function(ctx, js_dom_matrix_ctor, DUK_VARARGS);
     duk_put_prop_string(ctx, -2, "DOMMatrix");
@@ -4929,6 +5229,14 @@ int js_has_listener(const CwvRenderer *r, int node_index) {
 /* event.preventDefault(): flip a flag on the JS global so the C caller can
  * see whether any listener cancelled the default action (for example, a
  * link click that must NOT navigate). */
+/* (99) stopPropagation: the engine has a single listener pass per event, so
+ * there is no bubble phase to stop - accepting the call keeps handlers that
+ * use it working instead of throwing. */
+static duk_ret_t vw_event_stop_propagation(duk_context *ctx) {
+    (void)ctx;
+    return 0;
+}
+
 static duk_ret_t vw_event_prevent_default(duk_context *ctx) {
     duk_push_global_object(ctx);
     duk_push_true(ctx);
@@ -4937,10 +5245,145 @@ static duk_ret_t vw_event_prevent_default(duk_context *ctx) {
     return 0;
 }
 
+/* ---- (99) public dispatch API -------------------------------------------
+ * Ports call these; nothing here knows about SDL, WPAD or libvita2d.  A mod
+ * shim can also reach the same path from JS with dispatchEvent(). */
+int cwv_js_dispatch_key(CwvRenderer *r, const char *key, const char *code,
+                        int key_code, int down) {
+    int handled;
+    if (!js_is_active(r)) return 0;
+    handled = js_dispatch(r, -1, down ? "keydown" : "keyup",
+                          key, code, key_code, 0.0, 0.0, 0);
+    /* legacy handlers that only listen for keypress still work */
+    if (down && key && key[0] && (unsigned char)key[0] >= 0x20)
+        js_dispatch(r, -1, "keypress", key, code, key_code, 0.0, 0.0, 0);
+    return handled;
+}
+
+int cwv_js_dispatch_pointer(CwvRenderer *r, const char *type, double x, double y) {
+    if (!js_is_active(r)) return 0;
+    return js_dispatch(r, -1, type, NULL, NULL, 0, x, y, 0);
+}
+
+/* Universal console-button mapping: one table, every port.  Games that ship a
+ * keyboard control scheme work unchanged, and the ModKit shim gets the same
+ * keys a browser would send. */
+struct CwvConsoleKey { int button; const char *key; const char *code; int key_code; };
+static const struct CwvConsoleKey k_console_keys[] = {
+    { CWV_CKEY_UP,     "ArrowUp",    "ArrowUp",    38 },
+    { CWV_CKEY_DOWN,   "ArrowDown",  "ArrowDown",  40 },
+    { CWV_CKEY_LEFT,   "ArrowLeft",  "ArrowLeft",  37 },
+    { CWV_CKEY_RIGHT,  "ArrowRight", "ArrowRight", 39 },
+    { CWV_CKEY_A,      "Enter",      "Enter",      13 },
+    { CWV_CKEY_B,      "Escape",     "Escape",     27 },
+    { CWV_CKEY_X,      "x",          "KeyX",       88 },
+    { CWV_CKEY_Y,      "y",          "KeyY",       89 },
+    { CWV_CKEY_L,      "q",          "KeyQ",       81 },
+    { CWV_CKEY_R,      "e",          "KeyE",       69 },
+    { CWV_CKEY_START,  "Enter",      "Enter",      13 },
+    { CWV_CKEY_SELECT, "Tab",        "Tab",         9 },
+    { CWV_CKEY_PLUS,   "+",          "Equal",     187 },
+    { CWV_CKEY_MINUS,  "-",          "Minus",     189 },
+    { CWV_CKEY_ONE,    "1",          "Digit1",     49 },
+    { CWV_CKEY_TWO,    "2",          "Digit2",     50 }
+};
+
+int cwv_js_dispatch_console_key(CwvRenderer *r, int button, int down) {
+    size_t i;
+    for (i = 0; i < sizeof(k_console_keys) / sizeof(k_console_keys[0]); i++) {
+        if (k_console_keys[i].button != button) continue;
+        return cwv_js_dispatch_key(r, k_console_keys[i].key,
+                                   k_console_keys[i].code,
+                                   k_console_keys[i].key_code, down);
+    }
+    return 0;
+}
+
 /* Fire the element's "click"/"activate" listeners.  Each listener now
  * receives a small event object ({type:"click", defaultPrevented,
  * preventDefault()}) like a real browser.  Returns 1 when any listener
  * called event.preventDefault(). */
+/* ---- (99) generic event dispatch ----------------------------------------
+ * One builder for every event the engine raises, so click, key and pointer
+ * events all reach listeners with the same shape a browser gives them.
+ * node_index == -1 targets window/document listeners (what a mod shim uses). */
+static int js_dispatch(CwvRenderer *r, int node_index, const char *type,
+                       const char *key, const char *code, int key_code,
+                       double cx, double cy, int repeat) {
+    int i, prevented = 0;
+    if (!js_is_active(r)) return 0;
+    for (i = 0; i < r->js->listener_count; i++) {
+        duk_context *ctx;
+        if (r->js->listeners[i].node_index != node_index) continue;
+        if (strcmp(r->js->listeners[i].type, type)) continue;
+        ctx = r->js->ctx;
+        duk_push_global_object(ctx);
+        duk_get_prop_string(ctx, -1, "__vw_events");
+        duk_get_prop_string(ctx, -1, r->js->listeners[i].fn_key);
+        if (duk_is_function(ctx, -1)) {
+            duk_push_global_object(ctx);
+            duk_push_false(ctx);
+            duk_put_prop_string(ctx, -2, "__vw_pd");
+            duk_pop(ctx);
+
+            duk_push_object(ctx);
+            duk_push_string(ctx, type);
+            duk_put_prop_string(ctx, -2, "type");
+            if (node_index >= 0) {
+                js_push_element(ctx, node_index);
+                duk_put_prop_string(ctx, -2, "target");
+                js_push_element(ctx, node_index);
+                duk_put_prop_string(ctx, -2, "currentTarget");
+            }
+            if (key) {
+                duk_push_string(ctx, key);
+                duk_put_prop_string(ctx, -2, "key");
+                duk_push_string(ctx, code ? code : key);
+                duk_put_prop_string(ctx, -2, "code");
+                duk_push_int(ctx, key_code);
+                duk_put_prop_string(ctx, -2, "keyCode");
+                duk_push_int(ctx, key_code);
+                duk_put_prop_string(ctx, -2, "which");
+                duk_push_boolean(ctx, repeat ? 1 : 0);
+                duk_put_prop_string(ctx, -2, "repeat");
+            }
+            if (cx != 0.0 || cy != 0.0) {
+                duk_push_number(ctx, cx);
+                duk_put_prop_string(ctx, -2, "clientX");
+                duk_push_number(ctx, cy);
+                duk_put_prop_string(ctx, -2, "clientY");
+                duk_push_number(ctx, cx);
+                duk_put_prop_string(ctx, -2, "pageX");
+                duk_push_number(ctx, cy);
+                duk_put_prop_string(ctx, -2, "pageY");
+            }
+            duk_push_boolean(ctx, 0);
+            duk_put_prop_string(ctx, -2, "defaultPrevented");
+            duk_push_c_function(ctx, vw_event_prevent_default, 0);
+            duk_put_prop_string(ctx, -2, "preventDefault");
+            duk_push_c_function(ctx, vw_event_stop_propagation, 0);
+            duk_put_prop_string(ctx, -2, "stopPropagation");
+            if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) {
+                char line[VW_CONSOLE_LINE];
+                snprintf(line, sizeof(line), "%s listener: %s", type,
+                         duk_safe_to_string(ctx, -1));
+                js_console_add(r->js, "error", line);
+                duk_pop(ctx);
+            } else {
+                duk_pop(ctx);
+                duk_push_global_object(ctx);
+                duk_get_prop_string(ctx, -1, "__vw_pd");
+                if (duk_to_boolean(ctx, -1)) prevented = 1;
+                duk_pop(ctx);
+            }
+        } else {
+            duk_pop(ctx);
+        }
+        duk_pop_2(ctx);
+    }
+    return prevented;
+}
+
 int js_notify_activate(CwvRenderer *r, int node_index) {
     int i, prevented = 0;
     if (!js_is_active(r)) return 0;

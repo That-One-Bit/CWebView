@@ -61,6 +61,8 @@ void cwv_wiiu_text_cache_clear(void);
 /* wiiu-sdl2 GamePad button indices (verify on hardware). */
 #define WIIU_BTN_A      0
 #define WIIU_BTN_B      1
+#define WIIU_BTN_X      2
+#define WIIU_BTN_Y      3
 /* wiiu-sdl2 2.32.10 joystick order (devkitPro/wut-packages SDL2 patch):
  * A,B,X,Y,stick-L,stick-R,L,R,ZL,ZR,PLUS,MINUS.  SELECT is MINUS. */
 #define WIIU_BTN_L      6
@@ -970,6 +972,21 @@ int main(int argc, char **argv)
             }
             case SDL_JOYBUTTONUP:
                 menu_buttons &= ~cwv_wiiu_hotkey_bit(ev.jbutton.button);
+                switch (ev.jbutton.button) {
+                case WIIU_BTN_UP:     cwv_host_console_key(host, CWV_CKEY_UP, 0); break;
+                case WIIU_BTN_DOWN:   cwv_host_console_key(host, CWV_CKEY_DOWN, 0); break;
+                case WIIU_BTN_LEFT:   cwv_host_console_key(host, CWV_CKEY_LEFT, 0); break;
+                case WIIU_BTN_RIGHT:  cwv_host_console_key(host, CWV_CKEY_RIGHT, 0); break;
+                case WIIU_BTN_A:      cwv_host_console_key(host, CWV_CKEY_A, 0); break;
+                case WIIU_BTN_B:      cwv_host_console_key(host, CWV_CKEY_B, 0); break;
+                case WIIU_BTN_X:      cwv_host_console_key(host, CWV_CKEY_X, 0); break;
+                case WIIU_BTN_Y:      cwv_host_console_key(host, CWV_CKEY_Y, 0); break;
+                case WIIU_BTN_L:      cwv_host_console_key(host, CWV_CKEY_L, 0); break;
+                case WIIU_BTN_R:      cwv_host_console_key(host, CWV_CKEY_R, 0); break;
+                case WIIU_BTN_START:  cwv_host_console_key(host, CWV_CKEY_START, 0); break;
+                case WIIU_BTN_SELECT: cwv_host_console_key(host, CWV_CKEY_SELECT, 0); break;
+                default: break;
+                }
                 if (ev.jbutton.button == WIIU_BTN_START &&
                     !s_menu_url_ime && cwv_menu_ui_mode(&s_menu)==CWV_MENU_CLOSED)
                     (void)cwv_host_eval(host, "window.CwvInput && window.CwvInput.buttonUp('START')");
@@ -987,6 +1004,22 @@ int main(int argc, char **argv)
                 break;
             case SDL_JOYBUTTONDOWN: {
                 unsigned before=menu_buttons;
+                /* (99) console keys as browser key events (see Wii port) */
+                switch (ev.jbutton.button) {
+                case WIIU_BTN_UP:     cwv_host_console_key(host, CWV_CKEY_UP, 1); break;
+                case WIIU_BTN_DOWN:   cwv_host_console_key(host, CWV_CKEY_DOWN, 1); break;
+                case WIIU_BTN_LEFT:   cwv_host_console_key(host, CWV_CKEY_LEFT, 1); break;
+                case WIIU_BTN_RIGHT:  cwv_host_console_key(host, CWV_CKEY_RIGHT, 1); break;
+                case WIIU_BTN_A:      cwv_host_console_key(host, CWV_CKEY_A, 1); break;
+                case WIIU_BTN_B:      cwv_host_console_key(host, CWV_CKEY_B, 1); break;
+                case WIIU_BTN_X:      cwv_host_console_key(host, CWV_CKEY_X, 1); break;
+                case WIIU_BTN_Y:      cwv_host_console_key(host, CWV_CKEY_Y, 1); break;
+                case WIIU_BTN_L:      cwv_host_console_key(host, CWV_CKEY_L, 1); break;
+                case WIIU_BTN_R:      cwv_host_console_key(host, CWV_CKEY_R, 1); break;
+                case WIIU_BTN_START:  cwv_host_console_key(host, CWV_CKEY_START, 1); break;
+                case WIIU_BTN_SELECT: cwv_host_console_key(host, CWV_CKEY_SELECT, 1); break;
+                default: break;
+                }
                 menu_buttons |= cwv_wiiu_hotkey_bit(ev.jbutton.button);
                 if(s_menu_url_ime)break; /* swkbd owns pad until completed */
                 if(cwv_wiiu_hotkey_edge(s_menu.settings.menu_hotkey,before,menu_buttons)){

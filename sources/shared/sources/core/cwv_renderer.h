@@ -655,6 +655,30 @@ void js_harvest_and_run(CwvRenderer *r);            /* after parse_html() */
 void js_tick(CwvRenderer *r);                        /* timers, once/frame */
 int  js_eval(CwvRenderer *r, const char *javascript);/* run source now */
 int  js_has_listener(const CwvRenderer *r, int node_index);
+/* (99) Event dispatch.  Ports translate their own input into these; the
+ * shared layer raises browser-shaped events (keydown/keyup/keypress,
+ * pointer*) on window/document listeners, so a ModKit shim and a normal
+ * page see the same thing. */
+#define CWV_CKEY_UP     1
+#define CWV_CKEY_DOWN   2
+#define CWV_CKEY_LEFT   3
+#define CWV_CKEY_RIGHT  4
+#define CWV_CKEY_A      5
+#define CWV_CKEY_B      6
+#define CWV_CKEY_X      7
+#define CWV_CKEY_Y      8
+#define CWV_CKEY_L      9
+#define CWV_CKEY_R      10
+#define CWV_CKEY_START  11
+#define CWV_CKEY_SELECT 12
+#define CWV_CKEY_PLUS   13
+#define CWV_CKEY_MINUS  14
+#define CWV_CKEY_ONE    15
+#define CWV_CKEY_TWO    16
+int  cwv_js_dispatch_key(CwvRenderer *r, const char *key, const char *code,
+                         int key_code, int down);
+int  cwv_js_dispatch_pointer(CwvRenderer *r, const char *type, double x, double y);
+int  cwv_js_dispatch_console_key(CwvRenderer *r, int button, int down);
 /* Fire the element's click listeners (each gets a small event object).
  * Returns 1 when a listener called event.preventDefault(). */
 int  js_notify_activate(CwvRenderer *r, int node_index);

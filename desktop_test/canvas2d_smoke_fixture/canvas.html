@@ -133,6 +133,26 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
         if (performance.now() < 0) fail("performance.now must be monotonic from 0");
         if (typeof devicePixelRatio !== "number") fail("devicePixelRatio missing");
 
+        /* (99) Events + storage: the two things a game needs beyond canvas.
+         * window.addEventListener must accept key events, dispatchEvent must
+         * deliver them, and localStorage must persist within the session. */
+        var sawKey = null, sawCustom = 0;
+        window.addEventListener("keydown", function (e) { sawKey = e.key; });
+        window.addEventListener("my-mod-event", function () { sawCustom = 1; });
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", keyCode: 37 }));
+        if (sawKey !== "ArrowLeft") fail("window keydown listener did not receive the key");
+        window.dispatchEvent(new CustomEvent("my-mod-event"));
+        if (!sawCustom) fail("custom event did not reach its listener");
+        var preventer = window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+        if (typeof preventer !== "boolean") fail("dispatchEvent must return a boolean");
+
+        if (typeof localStorage !== "object") fail("localStorage missing");
+        localStorage.setItem("cwv-test", "hello world");
+        if (localStorage.getItem("cwv-test") !== "hello world") fail("localStorage round-trip failed");
+        if (localStorage.length < 1) fail("localStorage.length should count stored keys");
+        localStorage.removeItem("cwv-test");
+        if (localStorage.getItem("cwv-test") !== null) fail("localStorage.removeItem failed");
+
         /* Dashed strokes, copied dash getter, caps, joins, and miter limit. */
         ctx.setLineDash([7, 4]); ctx.lineDashOffset = 2;
         var dash = ctx.getLineDash();

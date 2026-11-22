@@ -835,6 +835,35 @@ int main(int argc, char **argv)
 
         menu_open = cwv_menu_ui_mode(&s_menu) != CWV_MENU_CLOSED;
         {
+            /* (99) Console keys reach the page as browser key events.  The
+             * ModKit shim relies on this: the game keeps its keyboard
+             * controls and never needs patching. */
+            {
+                static unsigned s_key_prev;
+                unsigned keys = 0;
+                struct { unsigned mask, button; } kmap[] = {
+                    { WPAD_BUTTON_UP | PAD_BUTTON_UP,       CWV_CKEY_UP },
+                    { WPAD_BUTTON_DOWN | PAD_BUTTON_DOWN,   CWV_CKEY_DOWN },
+                    { WPAD_BUTTON_LEFT | PAD_BUTTON_LEFT,   CWV_CKEY_LEFT },
+                    { WPAD_BUTTON_RIGHT | PAD_BUTTON_RIGHT, CWV_CKEY_RIGHT },
+                    { WPAD_BUTTON_A | PAD_BUTTON_A,         CWV_CKEY_A },
+                    { WPAD_BUTTON_B | PAD_BUTTON_B,         CWV_CKEY_B },
+                    { WPAD_BUTTON_MINUS,                    CWV_CKEY_MINUS },
+                    { WPAD_BUTTON_PLUS | PAD_BUTTON_START,  CWV_CKEY_START },
+                    { WPAD_BUTTON_1,                        CWV_CKEY_ONE },
+                    { WPAD_BUTTON_2,                        CWV_CKEY_TWO }
+                };
+                size_t ki;
+                for (ki = 0; ki < sizeof(kmap) / sizeof(kmap[0]); ki++) {
+                    unsigned now = ((wdown | pdown) & kmap[ki].mask) ? 1u : 0u;
+                    unsigned was = ((s_key_prev & kmap[ki].mask) ||
+                                    (s_key_prev >> 16 & kmap[ki].mask)) ? 1u : 0u;
+                    if (now && !was) cwv_host_console_key(s_host, (int)kmap[ki].button, 1);
+                    else if (!now && was) cwv_host_console_key(s_host, (int)kmap[ki].button, 0);
+                    if (now) keys |= kmap[ki].mask;
+                }
+                s_key_prev = keys;
+            }
             int a_pressed = (wdown & WPAD_BUTTON_A) || (pdown & PAD_BUTTON_A);
             int b_pressed = (wdown & WPAD_BUTTON_B) || (pdown & PAD_BUTTON_B);
             int up    = (wdown & WPAD_BUTTON_UP)    || (pdown & PAD_BUTTON_UP);

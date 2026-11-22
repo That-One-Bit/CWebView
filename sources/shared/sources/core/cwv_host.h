@@ -28,6 +28,10 @@ int cwv_host_load(CwvHost *host, const char *url);
 int cwv_host_eval(CwvHost *host, const char *javascript);
 int cwv_host_update(CwvHost *host);
 int cwv_host_pointer_event(CwvHost *host, int x, int y, int down);
+/* (99) Console buttons -> browser key events.  Ports map their pad to the
+ * CWV_CKEY_* ids; the shared layer raises keydown/keyup on window/document
+ * listeners with the same key names a browser sends. */
+int cwv_host_console_key(CwvHost *host, int button, int down);
 void cwv_host_pointer_cancel(CwvHost *host);
 /* CSS cursor at the screen point (2026-09-26 (45)): fills *out with the
  * style under the pointer (keyword, or URL art + its CSS hotspot) and

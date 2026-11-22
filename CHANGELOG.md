@@ -1,3 +1,36 @@
+## 2026-11-22 - Event listeners, console key mapping, localStorage
+
+Goal: get modded Lost in Firefly Forest running without touching the game, by
+shimming console input onto its existing keyboard controls.
+
+- **addEventListener takes any event type (99).** The listener table now stores
+  the type per entry and `VW_MAX_LISTENERS` doubled to 128.  `click` still works
+  exactly as before; `keydown`, `keyup`, `keypress`, `pointer*`, `mouse*`,
+  `touch*` and custom mod events are all deliverable.  `removeEventListener`
+  matches the type as well as the node.
+- **Window/document scope.** `window.addEventListener`, `window.removeEventListener`
+  and `window.dispatchEvent` exist, plus `addEventListener`/`dispatchEvent` as
+  bare globals.  `dispatchEvent` reads `type`/`key`/`code`/`keyCode`/`clientX`/
+  `clientY` off any object and returns a boolean like a browser.
+- **Event constructors.** `Event`, `KeyboardEvent` and `CustomEvent` exist on
+  `window` and as globals, copying `key`, `code`, `keyCode`, `detail`, `bubbles`
+  and `cancelable` from the options object.  `preventDefault()` and
+  `stopPropagation()` are present on every event.
+- **Universal console key map (99).** `cwv_js_dispatch_console_key()` maps one
+  shared table for every port: DPAD -> Arrow keys, A -> Enter, B -> Escape,
+  X/Y -> x/y, L/R -> q/e, START -> Enter, SELECT -> Tab, +- -> +/-, 1/2 -> 1/2.
+  A game with keyboard controls therefore works unmodified, and the ModKit shim
+  can dispatch the same keys from JS.
+- Ports wired: Wii (WPAD + Classic Controller edges) and Wii U (SDL GamePad
+  buttons, X/Y ids added).  Pointer events are dispatched from the shared
+  backend, so every port raises pointerdown/up, mousedown/up and touchstart/end.
+- **localStorage (99).** `getItem`/`setItem`/`removeItem`/`clear`/`key`/`length`
+  backed by `cwv_storage.txt` in `cwv_platform_path_root()`; values are
+  percent-escaped so any character survives.  A read-only root (Vita app0:)
+  degrades to session-only storage instead of failing.
+- Gates: 33 green, `FAILURES=0`; the canvas smoke page asserts key/custom event
+  delivery, dispatchEvent's return value and a localStorage round-trip.
+
 ## 2026-11-22 - requestAnimationFrame and performance.now
 
 Game viability pass (Lost in Firefly Forest question): a canvas game cannot run

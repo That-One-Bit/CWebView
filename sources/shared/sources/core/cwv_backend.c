@@ -1509,6 +1509,19 @@ static int backend_pointer_event(CwvBackend *backend, int x, int y, int down) {
     if (!r) return 0;
     renderer_update_scroll_regions(r);   /* (75): hit tests need offsets */
 
+    /* (99) Window-level pointer events, in the shapes pages and shims listen
+     * for.  Dispatched before the default hit-testing so a handler that calls
+     * preventDefault() wins, exactly like a browser. */
+    if (down) {
+        if (cwv_js_dispatch_pointer(r, "pointerdown", (double)x, (double)y)) return 1;
+        cwv_js_dispatch_pointer(r, "mousedown", (double)x, (double)y);
+        cwv_js_dispatch_pointer(r, "touchstart", (double)x, (double)y);
+    } else {
+        cwv_js_dispatch_pointer(r, "pointerup", (double)x, (double)y);
+        cwv_js_dispatch_pointer(r, "mouseup", (double)x, (double)y);
+        cwv_js_dispatch_pointer(r, "touchend", (double)x, (double)y);
+    }
+
     if (down) renderer_pointer_active_at(r, x, y);
     else for (int i = 0; i < r->node_count; ++i) r->nodes[i].pointer_active = 0;
 

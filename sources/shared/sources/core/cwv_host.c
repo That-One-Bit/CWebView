@@ -529,6 +529,15 @@ int cwv_host_open_image_preview(CwvHost *host, const char *uri)
     return CWV_BACKEND_NOT_IMPLEMENTED;
 }
 
+int cwv_host_console_key(CwvHost *host, int button, int down)
+{
+    CwvRenderer *r;
+    if (!host) return 0;
+    /* the backend's userdata IS the renderer (see backend_pointer_event) */
+    r = (CwvRenderer *)host->backend.userdata;
+    return cwv_js_dispatch_console_key(r, button, down);
+}
+
 int cwv_host_pointer_event(CwvHost *host, int x, int y, int down)
 {
     const char *href; const char *target; char resolved[1024]; int rc;
