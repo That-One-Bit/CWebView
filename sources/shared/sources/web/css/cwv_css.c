@@ -1548,7 +1548,7 @@ static int css_compound_matches(const char *compound, const CwvRenderer *r,
     while (*p) {
         if (*p == '*') { p++; continue; }
         if (*p == '[') {
-            char expr[128], name[40], value[64];
+            char expr[128], name[128], value[128];   /* (96) attribute name is copied from a 128-byte expr */
             char *op = NULL, *v; size_t z; int ok = 0;
             const char *a = ++p;
             while (*p && *p != ']') p++;

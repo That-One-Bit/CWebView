@@ -2991,6 +2991,34 @@ static duk_ret_t js_canvas_create_conic_gradient(duk_context *ctx) {
     return 1;
 }
 
+/* (96) Chrome parity stragglers.  These three exist on every real
+ * CanvasRenderingContext2D; pages feature-detect them (Piskel, Excalidraw and
+ * most canvas frameworks do), and a missing method makes them fall back to a
+ * different rendering path. */
+static duk_ret_t js_canvas_get_context_attributes(duk_context *ctx) {
+    duk_push_object(ctx);
+    duk_push_boolean(ctx, 1); duk_put_prop_string(ctx, -2, "alpha");
+    duk_push_boolean(ctx, 0); duk_put_prop_string(ctx, -2, "desynchronized");
+    duk_push_boolean(ctx, 0); duk_put_prop_string(ctx, -2, "willReadFrequently");
+    duk_push_string(ctx, "default"); duk_put_prop_string(ctx, -2, "colorSpace");
+    return 1;
+}
+
+static duk_ret_t js_canvas_is_context_lost(duk_context *ctx) {
+    (void)ctx;
+    duk_push_false(ctx);
+    return 1;
+}
+
+/* Accessibility-only in browsers (rings the focused control inside the
+ * canvas); there is no focus ring to draw here, so accepting the call and
+ * doing nothing is the correct behaviour rather than throwing. */
+static duk_ret_t js_canvas_draw_focus_if_needed(duk_context *ctx) {
+    (void)ctx;
+    duk_push_undefined(ctx);
+    return 1;
+}
+
 static const JsFn JS_CANVAS_METHODS[] = {
     { "drawImage", js_canvas_draw_image },
     { "createPattern", js_canvas_create_pattern },
@@ -3033,7 +3061,10 @@ static const JsFn JS_CANVAS_METHODS[] = {
     { "getLineDash", js_canvas_get_line_dash },
     { "fillRect", js_canvas_fill_rect },
     { "strokeRect", js_canvas_stroke_rect },
-    { "clearRect", js_canvas_clear_rect }
+    { "clearRect", js_canvas_clear_rect },
+    { "getContextAttributes", js_canvas_get_context_attributes },
+    { "isContextLost", js_canvas_is_context_lost },
+    { "drawFocusIfNeeded", js_canvas_draw_focus_if_needed }
 };
 
 static duk_ret_t js_prop_canvas_width_get(duk_context *ctx) {

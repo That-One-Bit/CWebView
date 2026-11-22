@@ -1,3 +1,20 @@
+## 2026-11-22 - Last truncation warning, Windows rotation removed, canvas parity members
+
+- CSS `css_compound_matches`: the attribute-selector buffers were still too
+  small (`name[40]` and `value[64]` filled from a 128-byte `expr`).  Both are
+  128 now, which clears the last `-Wformat-truncation` warning in every port.
+- Windows: the rotated blit added in (91) was unreachable - a mouse reports
+  x/y only, so the shared layer never requests a rotation.  Replaced with a
+  plain centred pass-through and the `<math.h>` dependency removed, so the port
+  no longer carries an untested software rotation path.
+- Canvas 2D gained the three Chrome members that feature detection looks for:
+  `getContextAttributes()`, `isContextLost()` and `drawFocusIfNeeded()`
+  (no-op, as there is no focus ring to draw).
+- Audit result: `Path2D`, `OffscreenCanvas`, `createImageBitmap`/`ImageBitmap`
+  and `DOMMatrix` are still absent; `fill(path)`/`stroke(path)`/`clip(path)`
+  accept and ignore a path argument today.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - Build warning cleanup, vendor warning switch
 
 Owner ran all three builds on his machine; this clears the noise and fixes one
