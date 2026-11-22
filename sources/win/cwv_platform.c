@@ -37,6 +37,7 @@
 #include "core/cwv_platform.h"
 #include "core/cwv_cwi.h"
 #include "cwv_win_internal.h"
+#include <math.h>   /* (95) cosf/sinf/sqrtf in the rotated blit */
 
 /* cwv_platform_set_app_root/url_root/path_root are implemented by the
  * shared engine (cwv_backend.c holds the URL-space roots); the port only

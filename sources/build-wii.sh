@@ -320,6 +320,11 @@ WII_SOURCES="
   sources/shared/sources/web/typescript/cwv_ts_core.c
   sources/shared/sources/web/js/runtime/duktape/duktape.c
 "
+# (95) Vendored third-party code: Duktape 2.7 trips
+# -Wunused-but-set-variable on newer GCCs (duk_js_compiler.c num_stmts).
+# Suppress vendor warnings for vendor sources only; override the variable to
+# see them again, e.g. CWV_VENDOR_WARN_FLAGS="" ./build.sh wiiu
+CWV_VENDOR_WARN_FLAGS="${CWV_VENDOR_WARN_FLAGS:--Wno-unused-but-set-variable}"
 TOTAL="$(echo "$WII_SOURCES" | grep -c . )"
 N=0
 OBJS=""
@@ -329,7 +334,9 @@ for src in $WII_SOURCES; do
   obj="$OBJDIR/$(echo "$src" | tr '/' '_' | sed 's/\.c$/.o/')"
   printf '%s[%3d%%] building %s%s\n' "$C_GRN" "$PCT" "$src" "$C_OFF"
   # gcc diagnostics keep their own red/yellow when color is on
-  "$CC" $WII_CFLAGS ${CWV_GCC_COLOR:-} -c "$ROOT/$src" -o "$obj"
+  vendor_flags=""
+  case "$src" in *duktape*) vendor_flags="$CWV_VENDOR_WARN_FLAGS" ;; esac
+  "$CC" $WII_CFLAGS $vendor_flags ${CWV_GCC_COLOR:-} -c "$ROOT/$src" -o "$obj"
   OBJS="$OBJS $obj"
 done
 
@@ -445,8 +452,15 @@ if [[ -n "$ICON_SRC" ]]; then
 else
   echo "[wii]   icon        : MISSING - add webapp/wii/icon.png (128x48) or assets/icon-wii.png"
 fi
-if [[ -f "$STAGE/assets/cursor-wii.png" ]]; then
-  echo "[wii]   cursor art  : staged"
+# The report runs before asset staging, so test the SOURCES, not $STAGE
+# (it used to claim "code-drawn arrow" and then stage the art a few lines
+# later, which read like a contradiction).
+CURSOR_SRC=""
+for c in "$WII_WEBAPP_DIR/wii/cursor.png" "$ROOT/assets/cursor-wii.png"; do
+  [[ -f "$c" ]] && { CURSOR_SRC="$c"; break; }
+done
+if [[ -n "$CURSOR_SRC" ]]; then
+  echo "[wii]   cursor art  : $CURSOR_SRC -> assets/cursor-wii.png"
 else
   echo "[wii]   cursor art  : code-drawn arrow (add webapp/wii/cursor.png or assets/cursor-wii.png)"
 fi

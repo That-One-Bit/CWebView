@@ -1237,7 +1237,7 @@ static int css_media_feature(const char *feat, const char *val) {
 /* One comma-separated alternative: media type terms and feature terms
  * joined by "and".  Every term must hold. */
 static int css_media_alternative_matches(const char *alt) {
-    char work[512];
+    char work[704];   /* (95) must hold a 640-byte media query */
     char *p;
     snprintf(work, sizeof(work), "%s", alt);
     p = work;
@@ -1628,7 +1628,7 @@ static int css_compound_matches(const char *compound, const CwvRenderer *r,
             name[n] = 0;
             if (!n || !css_class_has(node->cls, name)) return 0;
         } else if (*p == ':') {
-            char name[40]; size_t n = 0; char arg[128] = {0}; p++;
+            char name[160]; size_t n = 0; char arg[128] = {0}; p++;   /* (95) holds a full selector expr */
             while (*p && (isalnum((unsigned char)*p) || *p == '-')) {
                 if (n + 1 < sizeof(name)) name[n++] = *p;
                 p++;

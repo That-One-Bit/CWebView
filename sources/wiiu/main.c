@@ -796,7 +796,7 @@ int main(int argc, char **argv)
                  * single-finger scroll gesture. */
                 {
                     long long fid = (long long)ev.tfinger.fingerId;
-                    int slot = -1, k;
+                    int slot = -1;
                     if (pinch_id[0] == fid) slot = 0;
                     else if (pinch_id[1] == fid) slot = 1;
                     if (ev.type == SDL_FINGERDOWN) {

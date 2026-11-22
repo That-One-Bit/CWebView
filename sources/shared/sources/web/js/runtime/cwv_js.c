@@ -623,9 +623,12 @@ static void js_canvas_apply_filters(unsigned *rr, unsigned *gg, unsigned *bb, do
             break;
         default: break;
         }
-        if (r < 0.0) r = 0.0; if (r > 1.0) r = 1.0;
-        if (g < 0.0) g = 0.0; if (g > 1.0) g = 1.0;
-        if (b < 0.0) b = 0.0; if (b > 1.0) b = 1.0;
+        if (r < 0.0) r = 0.0;
+        if (r > 1.0) r = 1.0;
+        if (g < 0.0) g = 0.0;
+        if (g > 1.0) g = 1.0;
+        if (b < 0.0) b = 0.0;
+        if (b > 1.0) b = 1.0;
         *rr = (unsigned)(r * 255.0 + 0.5);
         *gg = (unsigned)(g * 255.0 + 0.5);
         *bb = (unsigned)(b * 255.0 + 0.5);
@@ -726,7 +729,9 @@ static void js_canvas_paint_bounds(CwvNode *n, int x0, int y0, int x1, int y1,
             case CWV_COMP_LIGHTER:
                 oa = sa + da; if (oa > 1.0) oa = 1.0;
                 cr = csr * sa + cbr * da; cg = csg * sa + cbg * da; cb = csb * sa + cbb * da;
-                if (cr > oa) cr = oa; if (cg > oa) cg = oa; if (cb > oa) cb = oa;
+                if (cr > oa) cr = oa;
+                if (cg > oa) cg = oa;
+                if (cb > oa) cb = oa;
                 break;
             case CWV_COMP_COPY: oa = sa; cr = csr; cg = csg; cb = csb; break;
             case CWV_COMP_MULTIPLY: case CWV_COMP_SCREEN:
@@ -1867,10 +1872,6 @@ static double js_canvas_text_width_ex(const char *text, int scale,
     return w;
 }
 
-static double js_canvas_text_width(const char *text, int scale) {
-    return js_canvas_text_width_ex(text, scale, 0.0, 0.0);
-}
-
 /* Ink extent of a string in the 8x8 bitmap font: first/last row that has a
  * lit pixel, so the TextMetrics bounding boxes describe what is painted. */
 static void js_canvas_text_ink(const char *text, int *top, int *bottom) {
@@ -2478,7 +2479,9 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
                 unsigned gg = (unsigned)(acc[1] / acc[3] + 0.5);
                 unsigned bb = (unsigned)(acc[2] / acc[3] + 0.5);
                 unsigned aa = (unsigned)((acc[3] / wsum) * 255.0 + 0.5);
-                if (rr > 255) rr = 255; if (gg > 255) gg = 255; if (bb > 255) bb = 255;
+                if (rr > 255) rr = 255;
+                if (gg > 255) gg = 255;
+                if (bb > 255) bb = 255;
                 if (aa > 255) aa = 255;
                 color = rr | (gg << 8) | (bb << 16) | (aa << 24);
                 js_canvas_paint_bounds(dst,x,y,x+1,y+1,color,alpha);
@@ -3660,7 +3663,7 @@ static size_t js_png_encode(const unsigned char *rgba, int width, int height,
     unsigned char *buf = (unsigned char *)malloc(total);
     unsigned char *p;
     unsigned crc;
-    size_t y, off = 0, left;
+    size_t off = 0, left;
     if (!buf) return 0;
     js_png_crc_init();
     memcpy(buf, "\x89PNG\r\n\x1a\n", 8);

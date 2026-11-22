@@ -1014,7 +1014,8 @@ int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate
         if (!s_cwv_audio_copy) { cwv_audio_platform_stop(); return -1; }
         for (i = 0; i < count; ++i) {
             double v = samples[i] * volume;
-            if (v < -32768) v = -32768; if (v > 32767) v = 32767;
+            if (v < -32768) v = -32768;
+            if (v > 32767) v = 32767;
             ((int16_t *)s_cwv_audio_copy)[i] = (int16_t)v;
         }
     } else {
@@ -1036,7 +1037,8 @@ int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate
                 double a = samples[i0 * channels + c];
                 double b = samples[i1 * channels + c];
                 double v = (a + (b - a) * frac) * volume;
-                if (v < -32768) v = -32768; if (v > 32767) v = 32767;
+                if (v < -32768) v = -32768;
+            if (v > 32767) v = 32767;
                 ((int16_t *)s_cwv_audio_copy)[f * channels + c] = (int16_t)v;
             }
         }

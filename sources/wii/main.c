@@ -744,16 +744,16 @@ int main(int argc, char **argv)
                 const char *root = cwv_wii_app_root();
                 char probe[400];
                 FILE *f;
-                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG argv0=%s", g_wii_argv0); wii_log(diag, NULL); }
-                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG app_root=%s", root); wii_log(diag, NULL); }
-                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG entry_url=%s", s_entry_url); wii_log(diag, NULL); }
+                { char diag[512]; snprintf(diag, sizeof(diag), "DIAG argv0=%.300s", g_wii_argv0); wii_log(diag, NULL); }
+                { char diag[512]; snprintf(diag, sizeof(diag), "DIAG app_root=%.300s", root); wii_log(diag, NULL); }
+                { char diag[512]; snprintf(diag, sizeof(diag), "DIAG entry_url=%.300s", s_entry_url); wii_log(diag, NULL); }
                 snprintf(probe, sizeof(probe), "%s/web/index.html", root);
                 f = fopen(probe, "rb");
-                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG %s -> %s", probe, f ? "FOUND" : "MISSING"); wii_log(diag, NULL); }
+                { char diag[512]; snprintf(diag, sizeof(diag), "DIAG %.240s -> %s", probe, f ? "FOUND" : "MISSING"); wii_log(diag, NULL); }
                 if (f) fclose(f);
                 snprintf(probe, sizeof(probe), "%s/index.html", root);
                 f = fopen(probe, "rb");
-                { char diag[400]; snprintf(diag, sizeof(diag), "DIAG %s -> %s", probe, f ? "FOUND" : "MISSING"); wii_log(diag, NULL); }
+                { char diag[512]; snprintf(diag, sizeof(diag), "DIAG %.240s -> %s", probe, f ? "FOUND" : "MISSING"); wii_log(diag, NULL); }
                 if (f) fclose(f);
                 {
                     DIR *d = opendir(root);
@@ -764,7 +764,7 @@ int main(int argc, char **argv)
                         while ((e = readdir(d)) && n < 12) {
                             if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, ".."))
                                 continue;
-                            { char diag[400]; snprintf(diag, sizeof(diag), "DIAG root entry: %s", e->d_name); wii_log(diag, NULL); }
+                            { char diag[512]; snprintf(diag, sizeof(diag), "DIAG root entry: %.200s", e->d_name); wii_log(diag, NULL); }
                             n++;
                         }
                         closedir(d);

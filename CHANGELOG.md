@@ -1,3 +1,31 @@
+## 2026-11-22 - Build warning cleanup, vendor warning switch
+
+Owner ran all three builds on his machine; this clears the noise and fixes one
+real defect the warnings exposed.
+
+- **Windows: missing `<math.h>` in the rotated blit (real bug).**  `cosf`,
+  `sinf` and `sqrtf` were implicitly declared, so on the x64 ABI they were
+  assumed to return `int` and called with the wrong argument convention - the
+  360 degree cursor art would have been wrong or crashed on Windows.  Fixed by
+  including the header.
+- Wii U: split two `if (...) x = a; if (...) x = b;` clamp lines that tripped
+  `-Wmisleading-indentation`, and dropped an unused pinch variable.
+- Wii: diagnostics format their long fields with explicit precision
+  (`%.300s`), so `-Wformat-truncation` no longer fires on argv0/entry URL.
+- CSS: `css_parse_rules` working buffer 512 -> 704 bytes and the selector name
+  buffer 40 -> 160 bytes; both were smaller than the values copied into them.
+- JS runtime: split the remaining one-line clamp chains (filters, paint bounds,
+  drawImage), removed the dead `js_canvas_text_width` wrapper and an unused
+  loop variable in the PNG encoder.
+- **Duktape warning switch.**  All three build scripts now honour
+  `CWV_VENDOR_WARN_FLAGS` (default `-Wno-unused-but-set-variable`) for vendor
+  sources only; set it to an empty string to see Duktape's own warning again.
+  Windows compiles one command, so the switch is passed once there (Duktape is
+  the only vendor unit).
+- Wii bundle manifest report no longer claims "code-drawn arrow" when cursor art
+  is about to be staged; it names the source file it will copy.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - Wii U: HOME-menu recovery, real audio session handling
 
 Owner report: the "open HOME and come back" workaround is still required, and

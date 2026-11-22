@@ -235,6 +235,12 @@ sources/shared/sources/web/js/runtime/duktape/duktape.c"
 
 WIN_SOURCES="sources/win/cwv_platform.c sources/win/main.c"
 
+# (95) Vendored third-party code: Duktape 2.7 trips
+# -Wunused-but-set-variable on newer GCCs (duk_js_compiler.c num_stmts).
+# Suppress vendor warnings for vendor sources only; override the variable to
+# see them again, e.g. CWV_VENDOR_WARN_FLAGS="" ./build.sh wiiu
+CWV_VENDOR_WARN_FLAGS="${CWV_VENDOR_WARN_FLAGS:--Wno-unused-but-set-variable}"
+
 LIBS="-lgdi32 -luser32 -lshell32 -lole32 -lwindowscodecs -lwinhttp -lshlwapi -lwinmm"
 
 progress() {
@@ -272,7 +278,9 @@ build_arch() {
     out="$ROOT/$arch"
     mkdir -p "$out"
     progress "compiling shared engine + Win32 seam ($label)" 25
-    "$compiler" -std=c11 -O2 -Wall $CWV_GCC_COLOR \
+    # The only vendor translation unit is Duktape, so its warning switch is
+    # passed once here (CWV_VENDOR_WARN_FLAGS="" shows the warning again).
+    "$compiler" -std=c11 -O2 -Wall $CWV_VENDOR_WARN_FLAGS $CWV_GCC_COLOR \
         -I sources/shared/sources $WIN_DEFS $WIN_SOURCES $SHARED_SOURCES \
         $LIBS -o "$out/CWebView.exe" \
         -Wl,--subsystem,windows

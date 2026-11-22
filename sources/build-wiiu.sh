@@ -363,6 +363,11 @@ STEPS_TOTAL=${#BUILD_UNITS[@]}
 STEP=0
 step_pct() { printf "[%3d%%]" $(( STEP * 100 / STEPS_TOTAL )); STEP=$((STEP + 1)); }
 
+# (95) Vendored third-party code: Duktape 2.7 trips
+# -Wunused-but-set-variable on newer GCCs (duk_js_compiler.c num_stmts).
+# Suppress vendor warnings for vendor sources only; override the variable to
+# see them again, e.g. CWV_VENDOR_WARN_FLAGS="" ./build.sh wiiu
+CWV_VENDOR_WARN_FLAGS="${CWV_VENDOR_WARN_FLAGS:--Wno-unused-but-set-variable}"
 OBJS=""
 for unit in "${BUILD_UNITS[@]}"; do
   kind="${unit%% *}"; src="${unit#* }"
@@ -381,8 +386,10 @@ for unit in "${BUILD_UNITS[@]}"; do
     esac
     obj="$BUILD/obj/${obj_rel%.*}.o"
     mkdir -p "$(dirname "$obj")"
+    vendor_flags=""
+    case "$src" in *duktape*) vendor_flags="$CWV_VENDOR_WARN_FLAGS" ;; esac
     if [[ "$kind" == "C" ]]; then
-      "$DEVKITPPC/bin/powerpc-eabi-gcc" $CFLAGS $CWV_GCC_COLOR -c "$src" -o "$obj" || exit 1
+      "$DEVKITPPC/bin/powerpc-eabi-gcc" $CFLAGS $vendor_flags $CWV_GCC_COLOR -c "$src" -o "$obj" || exit 1
     else
       "$DEVKITPPC/bin/powerpc-eabi-g++" -fno-exceptions -fno-rtti $CFLAGS $CWV_GCC_COLOR \
         -c "$src" -o "$obj" || exit 1
