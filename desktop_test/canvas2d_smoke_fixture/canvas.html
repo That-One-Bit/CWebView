@@ -125,6 +125,14 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
         if (typeof navigator.maxTouchPoints !== "number") fail("navigator.maxTouchPoints missing");
         if (navigator.javaEnabled() !== false) fail("navigator.javaEnabled should be false");
 
+        /* (97) requestAnimationFrame + performance.now: the game-loop
+         * primitives.  rAF must fire once per frame with a timestamp, and a
+         * callback that re-registers must keep running. */
+        if (typeof requestAnimationFrame !== "function") fail("requestAnimationFrame missing");
+        if (typeof performance !== "object" || typeof performance.now !== "function") fail("performance.now missing");
+        if (performance.now() < 0) fail("performance.now must be monotonic from 0");
+        if (typeof devicePixelRatio !== "number") fail("devicePixelRatio missing");
+
         /* Dashed strokes, copied dash getter, caps, joins, and miter limit. */
         ctx.setLineDash([7, 4]); ctx.lineDashOffset = 2;
         var dash = ctx.getLineDash();

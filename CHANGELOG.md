@@ -1,3 +1,25 @@
+## 2026-11-22 - requestAnimationFrame and performance.now
+
+Game viability pass (Lost in Firefly Forest question): a canvas game cannot run
+without a frame callback, and the engine had none.
+
+- **requestAnimationFrame / cancelAnimationFrame (97).** Up to 8 callbacks,
+  fired once per rendered frame from `js_tick()` with the frame timestamp in
+  milliseconds.  The slot is cleared BEFORE the call, so the standard
+  self-re-registering game loop gets a fresh slot and is never called twice in
+  one frame.  Throwing callbacks are logged to the console and do not stop the
+  loop.
+- **performance.now()** returns the same monotonic clock, with
+  `performance.timeOrigin` = 0, and `devicePixelRatio` (1) exists on `window`
+  and as a bare global.
+- Two stack-discipline bugs were caught by the gates before shipping: the
+  `performance` object assignment popped `window` off the stack (fatal duktape
+  abort), and the bare `devicePixelRatio` global was missing.
+- Still missing for a real game: `localStorage`, `AudioContext`, and event
+  listeners other than "click" (keydown/keyup/touch/pointer).  `addEventListener`
+  rejects every other event name today.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - DOMMatrix and Navigator parity
 
 - **DOMMatrix (96).** `getTransform()` now returns a real matrix object instead

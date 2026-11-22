@@ -99,6 +99,7 @@ extern void resolve_url(const char *base, const char *ref, char *out, size_t cap
 #define VW_MAX_CONSOLE_LINES 64    /* console ring buffer lines */
 #define VW_CONSOLE_LINE   256
 #define VW_MAX_TIMERS      16
+#define VW_MAX_RAF         8     /* (97) rAF callbacks per frame */
 #define VW_MAX_LISTENERS   64
 
 /* The renderer-side half of the JS runtime.  The other half (functions,
@@ -130,6 +131,14 @@ struct CwvJs {
         unsigned long long period;    /* setInterval period, else 0 */
         char fn_key[16];
     } timers[VW_MAX_TIMERS];
+
+    /* (97) requestAnimationFrame callbacks: fired once per rendered frame by
+     * js_tick(), stored under the JS global "__vw_raf".  Games need this;
+     * before it existed every game loop fell back to setTimeout and stuttered. */
+    struct {
+        int active;
+        char fn_key[16];
+    } raf[VW_MAX_RAF];
 
     /* "activate" listeners: node index -> callback, stored the same way
      * under the JS global "__vw_events". */
@@ -3719,6 +3728,44 @@ static duk_ret_t js_timer_common(duk_context *ctx, int is_interval) {
     return 1;
 }
 
+/* (97) requestAnimationFrame / cancelAnimationFrame.  The host renders once
+ * per js_tick(), so a rAF callback is simply "run me next frame" - which is
+ * exactly the contract games and canvas demos expect.  The callback gets the
+ * frame timestamp in milliseconds, the same clock performance.now() reports. */
+static duk_ret_t js_request_animation_frame(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int slot;
+    char key[16];
+    if (!r || !r->js) { duk_push_int(ctx, -1); return 1; }
+    if (!duk_is_function(ctx, 0)) { duk_push_int(ctx, -1); return 1; }
+    for (slot = 0; slot < VW_MAX_RAF; slot++)
+        if (!r->js->raf[slot].active) break;
+    if (slot >= VW_MAX_RAF) { duk_push_int(ctx, -1); return 1; }
+    snprintf(key, sizeof(key), "r%d", slot);
+    duk_push_global_object(ctx);
+    duk_get_prop_string(ctx, -1, "__vw_raf");
+    duk_dup(ctx, 0);
+    duk_put_prop_string(ctx, -2, key);
+    duk_pop_2(ctx);
+    r->js->raf[slot].active = 1;
+    snprintf(r->js->raf[slot].fn_key, sizeof(r->js->raf[slot].fn_key), "%s", key);
+    duk_push_int(ctx, slot + 1);      /* 1-based id, 0 is never valid */
+    return 1;
+}
+
+static duk_ret_t js_cancel_animation_frame(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int id = duk_get_int_default(ctx, 0, -1) - 1;
+    if (r && r->js && id >= 0 && id < VW_MAX_RAF) r->js->raf[id].active = 0;
+    return 0;
+}
+
+/* performance.now(): monotonic milliseconds from engine start. */
+static duk_ret_t js_performance_now(duk_context *ctx) {
+    duk_push_number(ctx, (double)js_now_ms());
+    return 1;
+}
+
 static duk_ret_t js_set_timeout(duk_context *ctx)   { return js_timer_common(ctx, 0); }
 static duk_ret_t js_set_interval(duk_context *ctx)  { return js_timer_common(ctx, 1); }
 
@@ -4084,6 +4131,8 @@ static const JsFn JS_GLOBAL_METHODS[] = {
     { "setInterval",   js_set_interval },
     { "clearTimeout",  js_clear_timer },
     { "clearInterval", js_clear_timer },
+    { "requestAnimationFrame",  js_request_animation_frame },
+    { "cancelAnimationFrame",   js_cancel_animation_frame },
 };
 
 /* Register one table onto a JS object that is on top of the stack. */
@@ -4222,6 +4271,19 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_prop_string(ctx, -2, "innerHeight");
     duk_get_global_string(ctx, "Audio");
     duk_put_prop_string(ctx, -2, "Audio");
+    /* (97) game-facing surface: performance.now() and devicePixelRatio */
+    duk_push_object(ctx);                 /* [ win, perf ] */
+    duk_push_c_function(ctx, js_performance_now, 0);
+    duk_put_prop_string(ctx, -2, "now");
+    duk_push_number(ctx, 0.0);
+    duk_put_prop_string(ctx, -2, "timeOrigin");
+    duk_dup(ctx, -1);                     /* [ win, perf, perf ] */
+    duk_put_prop_string(ctx, -3, "performance");   /* win.performance = perf */
+    duk_put_global_string(ctx, "performance");     /* global, pops perf */
+    duk_push_number(ctx, 1.0);
+    duk_put_prop_string(ctx, -2, "devicePixelRatio");
+    duk_push_number(ctx, 1.0);            /* bare global, as in Chrome */
+    duk_put_global_string(ctx, "devicePixelRatio");
     /* (96) DOMMatrix: getTransform() returns one, setTransform() takes one */
     duk_push_c_function(ctx, js_dom_matrix_ctor, DUK_VARARGS);
     duk_put_prop_string(ctx, -2, "DOMMatrix");
@@ -4298,6 +4360,8 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_global_string(ctx, "__vw_timers");
     duk_push_object(ctx);
     duk_put_global_string(ctx, "__vw_events");
+    duk_push_object(ctx);                 /* (97) requestAnimationFrame store */
+    duk_put_global_string(ctx, "__vw_raf");
 
     /* element prototype, stashed where js_push_element() can find it */
     duk_push_object(ctx);
@@ -4818,6 +4882,33 @@ void js_tick(CwvRenderer *r) {
             r->js->timers[slot].next_ms = now + r->js->timers[slot].period;
         else
             r->js->timers[slot].active = 0;
+    }
+    /* (97) requestAnimationFrame callbacks run once per rendered frame.
+     * `active` is cleared BEFORE the call so a callback that re-registers
+     * (the usual game-loop pattern) gets a fresh slot and is not called
+     * twice in one frame. */
+    {
+        int slot;
+        for (slot = 0; slot < VW_MAX_RAF; slot++) {
+            if (!r->js->raf[slot].active) continue;
+            r->js->raf[slot].active = 0;
+            duk_push_global_object(r->js->ctx);
+            duk_get_prop_string(r->js->ctx, -1, "__vw_raf");
+            duk_get_prop_string(r->js->ctx, -1, r->js->raf[slot].fn_key);
+            if (duk_is_function(r->js->ctx, -1)) {
+                duk_push_number(r->js->ctx, (double)now);
+                if (duk_pcall(r->js->ctx, 1) != DUK_EXEC_SUCCESS) {
+                    char line[VW_CONSOLE_LINE];
+                    snprintf(line, sizeof(line), "requestAnimationFrame: %s",
+                             duk_safe_to_string(r->js->ctx, -1));
+                    js_console_add(r->js, "error", line);
+                }
+                duk_pop(r->js->ctx);
+            } else {
+                duk_pop(r->js->ctx);
+            }
+            duk_pop_2(r->js->ctx);
+        }
     }
     /* ES7+ (47): promise chains resolved by a timer callback run now,
      * not one frame late. */
