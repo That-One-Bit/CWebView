@@ -1,3 +1,24 @@
+## 2026-11-22 - Wii U: HOME-menu recovery, real audio session handling
+
+Owner report: the "open HOME and come back" workaround is still required, and
+audio still produces nothing on Wii U.  Both trace to the AX session and stale
+input latches surviving a foreground switch.
+
+- **Focus recovery (94).** `SDL_WINDOWEVENT_FOCUS_GAINED` now flushes the stale
+  event queue, clears every input latch (`finger_down`, `finger_dragging`,
+  `pinch_active`, finger ids, `menu_buttons`, `s_cursor_a`) and resumes audio,
+  then logs the event.  That is exactly what pressing HOME used to do by hand.
+- **Audio device lifecycle (94).** The device is opened with
+  `SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE` instead of
+  demanding an exact match, the negotiated rate/channels are remembered, and
+  `cwv_audio_platform_resume()` rebuilds the device when the old AX session is
+  dead after the HOME menu (previously it just unpaused a stale handle).
+- **Audio subsystem acquired at boot (94)**, not lazily on the first sound, so AX
+  is initialised before the overlay can ever appear.
+- `cwv_audio_platform_set_volume()` is no longer a no-op; it clamps and stores
+  the level.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - Built-in Exit button, persistent Wii error screen
 
 Field report: the Wii build could only be left by powering the console off, the

@@ -630,6 +630,9 @@ int main(int argc, char **argv)
     /* Joystick input (GamePad buttons/sticks) - non-fatal if the
      * subsystem is unavailable; the touch/pointer path still works. */
     SDL_Joystick *stick = NULL;
+    /* (94) Acquire the audio subsystem at startup: opening it lazily on the
+     * first sound is what left AX half-initialised after the HOME menu. */
+    (void)SDL_InitSubSystem(SDL_INIT_AUDIO);
     if (SDL_InitSubSystem(SDL_INIT_JOYSTICK) == 0) {
         if (SDL_NumJoysticks() > 0) stick = SDL_JoystickOpen(0);
     } else {
@@ -758,6 +761,22 @@ int main(int argc, char **argv)
             switch (ev.type) {
             case SDL_QUIT:
                 running = 0;
+                break;
+            case SDL_WINDOWEVENT:
+                /* (94) The HOME menu takes the foreground, tears down the AX
+                 * audio session and leaves stale input latched.  Everything
+                 * recovered only after the user opened HOME and came back;
+                 * do that recovery ourselves the moment focus returns. */
+                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                    SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
+                    finger_down = finger_dragging = 0;
+                    pinch_active = 0;
+                    pinch_id[0] = pinch_id[1] = -1;
+                    menu_buttons = 0;
+                    s_cursor_a = 0;
+                    cwv_audio_platform_resume();
+                    wiiu_runtime_log("focus regained: input latches cleared, audio resumed");
+                }
                 break;
             case SDL_FINGERDOWN:
             case SDL_FINGERMOTION:

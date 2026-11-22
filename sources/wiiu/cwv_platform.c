@@ -962,6 +962,16 @@ void cwv_console_init(void) {}
 static SDL_AudioDeviceID s_cwv_audio_device;
 static unsigned char *s_cwv_audio_copy;
 static Uint32 s_cwv_audio_bytes;
+/* (94) The AX audio session is torn down while the HOME menu owns the
+ * foreground, and the old device handle never becomes usable again - that is
+ * why sound (and, because the app keeps polling a dead subsystem, input) only
+ * recovered after opening HOME and coming back.  Remember the negotiated
+ * format so the device can be rebuilt on foreground regain, and remember the
+ * last volume because set_volume used to be a no-op. */
+static int s_audio_have_format;
+static unsigned s_audio_rate;
+static unsigned s_audio_channels;
+static double s_audio_volume = 1.0;
 int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate, unsigned channels, int loop, double volume) {
     SDL_AudioSpec want, have; size_t count, i;
     unsigned out_rate = rate;
@@ -972,7 +982,10 @@ int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate
     SDL_zero(want); want.freq = (int)rate; want.format = AUDIO_S16SYS;
     want.channels = (Uint8)channels; want.samples = 1024;
     SDL_zero(have);
-    s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    /* Allow the driver to negotiate: AX rejects some rates outright when no
+     * change flags are offered, which made every CWA asset silent. */
+    s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have,
+        SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE);
     if (!s_cwv_audio_device) {
         /* (91) The AX backend does not accept every source rate (a 32 kHz
          * CWA asset from the Wii profile, for example).  Retry at 48 kHz and
@@ -982,7 +995,8 @@ int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate
         SDL_zero(want); want.freq = 48000; want.format = AUDIO_S16SYS;
         want.channels = (Uint8)channels; want.samples = 1024;
         SDL_zero(have);
-        s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+        s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have,
+            SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE);
         if (!s_cwv_audio_device) {
             fprintf(stderr, "audio: open failed at 48000 Hz/%uch too\n", channels);
             return -1;
@@ -990,6 +1004,9 @@ int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate
         out_rate = have.freq ? (unsigned)have.freq : 48000u;
         fprintf(stderr, "audio: playing at %u Hz (source %u Hz)\n", out_rate, rate);
     }
+    s_audio_have_format = 1;
+    s_audio_rate = out_rate;
+    s_audio_channels = channels;
     count = frames * channels;
     if (out_rate == rate) {
         s_cwv_audio_bytes = (Uint32)(count * sizeof(int16_t));
@@ -1028,9 +1045,31 @@ int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate
     SDL_PauseAudioDevice(s_cwv_audio_device, 0); return 0;
 }
 void cwv_audio_platform_pause(void) { if (s_cwv_audio_device) SDL_PauseAudioDevice(s_cwv_audio_device, 1); }
-void cwv_audio_platform_resume(void) { if (s_cwv_audio_device) SDL_PauseAudioDevice(s_cwv_audio_device, 0); }
+void cwv_audio_platform_resume(void)
+{
+    if (s_cwv_audio_device) { SDL_PauseAudioDevice(s_cwv_audio_device, 0); return; }
+    /* (94) foreground regained after the HOME menu: the old AX session is
+     * gone, so open a fresh device in the format we negotiated before. */
+    if (s_audio_have_format) {
+        SDL_AudioSpec want, have;
+        SDL_zero(want); SDL_zero(have);
+        want.freq = (int)s_audio_rate; want.format = AUDIO_S16SYS;
+        want.channels = (Uint8)s_audio_channels; want.samples = 1024;
+        s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have,
+            SDL_AUDIO_ALLOW_FREQUENCY_CHANGE | SDL_AUDIO_ALLOW_SAMPLES_CHANGE);
+        if (s_cwv_audio_device) {
+            SDL_PauseAudioDevice(s_cwv_audio_device, 0);
+            fprintf(stderr, "audio: device rebuilt after foreground regain\n");
+        }
+    }
+}
 void cwv_audio_platform_stop(void) { if (s_cwv_audio_device) { SDL_ClearQueuedAudio(s_cwv_audio_device); SDL_CloseAudioDevice(s_cwv_audio_device); s_cwv_audio_device = 0; } free(s_cwv_audio_copy); s_cwv_audio_copy = NULL; s_cwv_audio_bytes = 0; }
-void cwv_audio_platform_set_volume(double volume) { (void)volume; }
+void cwv_audio_platform_set_volume(double volume)
+{
+    if (volume < 0.0) volume = 0.0;
+    if (volume > 1.0) volume = 1.0;
+    s_audio_volume = volume;
+}
 void cwv_audio_platform_shutdown(void) { cwv_audio_platform_stop(); }
 
 void cwv_console_shutdown(void) { cwv_audio_platform_shutdown(); }

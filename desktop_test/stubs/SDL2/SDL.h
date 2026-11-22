@@ -83,6 +83,9 @@ enum {
 typedef int32_t SDL_JoystickID;
 typedef struct { uint32_t type; SDL_JoystickID which; uint8_t button; } SDL_JoyButtonEvent;
 typedef struct { uint32_t type; uint8_t hat, value; } SDL_JoyHatEvent;
+#define SDL_WINDOWEVENT 0x200
+#define SDL_WINDOWEVENT_FOCUS_GAINED 12
+typedef struct { uint32_t type; uint32_t windowID; uint8_t event; } SDL_WindowEvent;
 typedef union SDL_Event {
     uint32_t type;
     SDL_MouseMotionEvent motion;
@@ -91,6 +94,7 @@ typedef union SDL_Event {
     SDL_JoyButtonEvent jbutton;
     SDL_JoyHatEvent jhat;
     SDL_TouchFingerEvent tfinger;
+    SDL_WindowEvent window;
     SDL_KeyboardEvent key;
 } SDL_Event;
 
@@ -140,6 +144,11 @@ int SDL_SetTextureBlendMode(SDL_Texture *t, int mode);
 int SDL_RenderCopy(SDL_Renderer *r, SDL_Texture *t, const void *srcrect, const void *dstrect);
 int SDL_RenderCopyF(SDL_Renderer *r, SDL_Texture *t, const void *srcrect, const SDL_FRect *dstrect);
 #define SDL_FLIP_NONE 0
+#define SDL_FIRSTEVENT 0
+#define SDL_LASTEVENT 0xFFFF
+void SDL_FlushEvents(unsigned lo, unsigned hi);
+#define SDL_AUDIO_ALLOW_FREQUENCY_CHANGE 0x00000001
+#define SDL_AUDIO_ALLOW_SAMPLES_CHANGE   0x00000008
 int SDL_RenderCopyExF(SDL_Renderer *r, SDL_Texture *t, const void *srcrect,
                       const SDL_FRect *dstrect, double angle, const void *center, int flip);
 int SDL_RenderFillRectF(SDL_Renderer *r, const SDL_FRect *rect);
