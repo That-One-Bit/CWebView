@@ -1,3 +1,31 @@
+## 2026-11-22 - DOMMatrix and Navigator parity
+
+- **DOMMatrix (96).** `getTransform()` now returns a real matrix object instead
+  of a bare `{a..f}` literal: `a..f`, the `m11..m44` aliases, `is2D`,
+  `isIdentity`, `toString()` ("matrix(a, b, c, d, e, f)") and the mutating
+  methods `multiply`, `translate`, `scale`, `rotate`, `invert`,
+  `transformPoint`.  `setTransform()` accepts a DOMMatrix, a matrix-like object
+  or a 6-element array, and `new DOMMatrix([a..f])` / `new DOMMatrix({a..f})`
+  are available on `window` and as a bare global.  Post-multiplication follows
+  Chrome exactly: `new DOMMatrix([2,0,0,2,10,20]).translate(5,5)` gives
+  e=20, f=30.
+- **Navigator (96).** Beyond `platform`/`userAgent`: `appCodeName`, `appName`,
+  `appVersion`, `product`, `vendor`, `vendorSub`, `language`/`languages`,
+  `onLine`, `cookieEnabled`, `webdriver`, `doNotTrack`, `hardwareConcurrency`
+  (1 - there is no Worker implementation to spread over more cores),
+  `deviceMemory` (0.25, Chrome's floor, so pages take low-memory paths),
+  `maxTouchPoints` (1 on Wii U and Vita only) and `javaEnabled()` (false).
+  The user agent is now a real UA-shaped string carrying the console name and
+  the port's `CWV_APP_VERSION`.
+- The canvas smoke page now asserts all of the above, which caught two real
+  bugs while it was being written: the mutating methods wrote into the
+  argument below `this`, and a negative duktape index shifted as values were
+  pushed.  Both fixed before shipping.
+- Path2D / OffscreenCanvas / ImageBitmap are NOT separate libraries - they are
+  interfaces in the same Canvas 2D spec - so there is nothing extra to link;
+  they stay planned work behind a beta key.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - Last truncation warning, Windows rotation removed, canvas parity members
 
 - CSS `css_compound_matches`: the attribute-selector buffers were still too

@@ -94,6 +94,37 @@ canvas { display: block; max-width: 100%; border: 2px solid #d9e2f0; background:
         if (!identity || identity.a !== 1 || identity.b !== 0 || identity.c !== 0 || identity.d !== 1 || identity.e !== 0 || identity.f !== 0)
             fail("save/restore did not restore the identity transform");
 
+        /* (96) DOMMatrix and navigator parity: Chrome returns a matrix object
+         * from getTransform() and accepts one in setTransform(); pages read
+         * the m11..m44 aliases and call the mutating methods. */
+        if (typeof DOMMatrix !== "function") fail("DOMMatrix constructor missing");
+        var dm = new DOMMatrix([2, 0, 0, 2, 10, 20]);
+        if (dm.a !== 2 || dm.d !== 2 || dm.e !== 10 || dm.f !== 20) fail("DOMMatrix([a..f]) did not store values");
+        if (dm.m11 !== 2 || dm.m41 !== 10 || dm.m44 !== 1) fail("DOMMatrix m11/m41/m44 aliases wrong");
+        if (!dm.is2D) fail("DOMMatrix.is2D should be true for a 2D matrix");
+        dm.translate(5, 5);
+        if (dm.e !== 20 || dm.f !== 30) fail("DOMMatrix.translate did not post-multiply (got " + dm.e + "," + dm.f + ")");
+        var scaled = new DOMMatrix().scale(3, 4);
+        if (scaled.a !== 3 || scaled.d !== 4) fail("DOMMatrix.scale wrong");
+        var inv = new DOMMatrix([2, 0, 0, 2, 10, 20]).invert();
+        if (Math.abs(inv.a - 0.5) > 1e-9 || Math.abs(inv.e + 5) > 1e-9) fail("DOMMatrix.invert wrong");
+        var pt = new DOMMatrix([2, 0, 0, 2, 10, 20]).transformPoint({ x: 1, y: 1 });
+        if (pt.x !== 12 || pt.y !== 22) fail("DOMMatrix.transformPoint wrong");
+        if (new DOMMatrix().toString().indexOf("matrix(") !== 0) fail("DOMMatrix.toString format wrong");
+        ctx.setTransform(dm);
+        if (Math.abs(ctx.getTransform().a - 2) > 1e-9) fail("setTransform(DOMMatrix) did not apply");
+        ctx.resetTransform();
+        if (!ctx.getTransform().isIdentity) fail("getTransform().isIdentity wrong after reset");
+
+        if (typeof navigator !== "object") fail("navigator missing");
+        if (navigator.userAgent.indexOf("CWebView") < 0) fail("navigator.userAgent has no CWebView token");
+        if (navigator.appName !== "Netscape" || navigator.product !== "Gecko") fail("navigator identity fields wrong");
+        if (navigator.hardwareConcurrency !== 1) fail("navigator.hardwareConcurrency should be 1");
+        if (typeof navigator.languages === "undefined" || navigator.languages.length !== 1) fail("navigator.languages wrong");
+        if (navigator.language !== "en-US") fail("navigator.language should be en-US");
+        if (typeof navigator.maxTouchPoints !== "number") fail("navigator.maxTouchPoints missing");
+        if (navigator.javaEnabled() !== false) fail("navigator.javaEnabled should be false");
+
         /* Dashed strokes, copied dash getter, caps, joins, and miter limit. */
         ctx.setLineDash([7, 4]); ctx.lineDashOffset = 2;
         var dash = ctx.getLineDash();

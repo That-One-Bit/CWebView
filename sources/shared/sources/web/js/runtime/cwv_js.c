@@ -878,11 +878,15 @@ static duk_ret_t js_canvas_transform(duk_context *ctx) {
     return 0;
 }
 
+/* (96) defined below with the DOMMatrix implementation */
+static int  dom_matrix_read(duk_context *ctx, duk_idx_t idx, double m[6]);
+static void dom_matrix_push(duk_context *ctx, const double m[6]);
+
 static duk_ret_t js_canvas_set_transform_method(duk_context *ctx) {
     double m[6]; int i;
     if (duk_is_object(ctx, 0)) {
-        const char *keys[6] = {"a","b","c","d","e","f"};
-        for(i=0;i<6;i++) { duk_get_prop_string(ctx,0,keys[i]); m[i]=duk_get_number_default(ctx,-1,i==0||i==3?1.0:0.0); duk_pop(ctx); }
+        /* (96) a DOMMatrix, a matrix-like object or a 6-element array */
+        if (!dom_matrix_read(ctx, 0, m)) return 0;
     } else {
         for(i=0;i<6;i++) { m[i]=duk_to_number(ctx,i); if(!isfinite(m[i])) return 0; }
     }
@@ -897,12 +901,246 @@ static duk_ret_t js_canvas_reset_transform(duk_context *ctx) {
     return 0;
 }
 
-static duk_ret_t js_canvas_get_transform_method(duk_context *ctx) {
-    const char *keys[6] = {"a","b","c","d","e","f"};
-    double m[6]; int i;
-    js_canvas_get_transform(ctx,m);
+/* ---- DOMMatrix (96) -----------------------------------------------------
+ * Chrome returns a DOMMatrix from getTransform() and accepts one in
+ * setTransform()/transform().  Pages read a..f, the m11..m44 aliases, is2D,
+ * isIdentity, and call multiply/translate/scale/rotate/invert/transformPoint.
+ * This is the 2D subset: the 3D rows stay constant, exactly as a 2D context
+ * reports them. */
+
+static void dom_matrix_mult(const double a[6], const double b[6], double out[6]) {
+    /* column-vector convention: out = a * b */
+    out[0] = a[0] * b[0] + a[2] * b[1];
+    out[1] = a[1] * b[0] + a[3] * b[1];
+    out[2] = a[0] * b[2] + a[2] * b[3];
+    out[3] = a[1] * b[2] + a[3] * b[3];
+    out[4] = a[0] * b[4] + a[2] * b[5] + a[4];
+    out[5] = a[1] * b[4] + a[3] * b[5] + a[5];
+}
+
+static int dom_matrix_read(duk_context *ctx, duk_idx_t idx, double m[6]) {
+    static const char *keys[6] = {"a","b","c","d","e","f"};
+    int i;
+    if (duk_is_array(ctx, idx)) {
+        if (duk_get_length(ctx, idx) < 6) return 0;
+        for (i = 0; i < 6; i++) {
+            duk_get_prop_index(ctx, idx, (duk_uarridx_t)i);
+            m[i] = duk_get_number_default(ctx, -1, 0.0);
+            duk_pop(ctx);
+        }
+        return 1;
+    }
+    if (!duk_is_object(ctx, idx)) return 0;
+    for (i = 0; i < 6; i++) {
+        duk_get_prop_string(ctx, idx, keys[i]);
+        if (!duk_is_number(ctx, -1)) { duk_pop(ctx); return 0; }
+        m[i] = duk_get_number(ctx, -1);
+        duk_pop(ctx);
+    }
+    return 1;
+}
+
+/* write m back into the object at idx (a..f and the m11..m44 aliases) */
+static void dom_matrix_write(duk_context *ctx, duk_idx_t idx, const double m[6]) {
+    static const char *keys[6] = {"a","b","c","d","e","f"};
+    double mm[16];
+    int i;
+    /* Negative indices would move as values are pushed below. */
+    idx = duk_normalize_index(ctx, idx);
+    if (idx < 0) return;
+    for (i = 0; i < 16; i++) mm[i] = (i % 5 == 0) ? 1.0 : 0.0;
+    mm[0] = m[0]; mm[1] = m[1]; mm[4] = m[2];
+    mm[5] = m[3]; mm[12] = m[4]; mm[13] = m[5];
+    for (i = 0; i < 6; i++) {
+        duk_push_number(ctx, m[i]);
+        duk_put_prop_string(ctx, idx, keys[i]);
+    }
+    for (i = 0; i < 16; i++) {
+        char key[8];
+        snprintf(key, sizeof(key), "m%d%d", i / 4 + 1, i % 4 + 1);
+        duk_push_number(ctx, mm[i]);
+        duk_put_prop_string(ctx, idx, key);
+    }
+    duk_push_boolean(ctx, 1); duk_put_prop_string(ctx, idx, "is2D");
+    duk_push_boolean(ctx,
+        m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 &&
+        m[3] == 1.0 && m[4] == 0.0 && m[5] == 0.0);
+    duk_put_prop_string(ctx, idx, "isIdentity");
+}
+
+/* this-matrix methods: mutate in place and return this, like DOMMatrix */
+static duk_ret_t js_dom_matrix_multiply(duk_context *ctx) {
+    double a[6], b[6], out[6];
+    duk_push_this(ctx);
+    if (!dom_matrix_read(ctx, -1, a) || !dom_matrix_read(ctx, 0, b)) {
+        duk_pop(ctx); duk_push_this(ctx); return 1;
+    }
+    dom_matrix_mult(a, b, out);
+    dom_matrix_write(ctx, -1, out);
+    duk_pop(ctx);
+    duk_push_this(ctx);
+    return 1;
+}
+
+static duk_ret_t js_dom_matrix_translate(duk_context *ctx) {
+    double a[6], t[6] = {1,0,0,1,0,0}, out[6];
+    t[4] = duk_get_number_default(ctx, 0, 0.0);
+    t[5] = duk_get_number_default(ctx, 1, 0.0);
+    duk_push_this(ctx);
+    if (dom_matrix_read(ctx, -1, a)) {
+        dom_matrix_mult(a, t, out);
+        dom_matrix_write(ctx, -1, out);
+    }
+    duk_pop(ctx);
+    duk_push_this(ctx);
+    return 1;
+}
+
+static duk_ret_t js_dom_matrix_scale(duk_context *ctx) {
+    double a[6], s[6] = {1,0,0,1,0,0}, out[6];
+    s[0] = duk_get_number_default(ctx, 0, 1.0);
+    s[3] = duk_get_number_default(ctx, 1, s[0]);
+    duk_push_this(ctx);
+    if (dom_matrix_read(ctx, -1, a)) {
+        dom_matrix_mult(a, s, out);
+        dom_matrix_write(ctx, -1, out);
+    }
+    duk_pop(ctx);
+    duk_push_this(ctx);
+    return 1;
+}
+
+static duk_ret_t js_dom_matrix_rotate(duk_context *ctx) {
+    double a[6], r[6], out[6];
+    double deg = duk_get_number_default(ctx, 0, 0.0) * 0.017453292519943295;
+    r[0] = cos(deg); r[1] = sin(deg); r[2] = -sin(deg);
+    r[3] = cos(deg); r[4] = 0.0; r[5] = 0.0;
+    duk_push_this(ctx);
+    if (dom_matrix_read(ctx, -1, a)) {
+        dom_matrix_mult(a, r, out);
+        dom_matrix_write(ctx, -1, out);
+    }
+    duk_pop(ctx);
+    duk_push_this(ctx);
+    return 1;
+}
+
+static duk_ret_t js_dom_matrix_invert(duk_context *ctx) {
+    double a[6], inv[6], det;
+    duk_push_this(ctx);
+    if (dom_matrix_read(ctx, -1, a)) {
+        det = a[0] * a[3] - a[1] * a[2];
+        if (det != 0.0) {
+            inv[0] =  a[3] / det;
+            inv[1] = -a[1] / det;
+            inv[2] = -a[2] / det;
+            inv[3] =  a[0] / det;
+            inv[4] = (a[2] * a[5] - a[3] * a[4]) / det;
+            inv[5] = (a[1] * a[4] - a[0] * a[5]) / det;
+            dom_matrix_write(ctx, -1, inv);
+        }
+    }
+    duk_pop(ctx);
+    duk_push_this(ctx);
+    return 1;
+}
+
+static duk_ret_t js_dom_matrix_transform_point(duk_context *ctx) {
+    double a[6], x, y;
+    duk_push_this(ctx);
+    if (!dom_matrix_read(ctx, -1, a)) { duk_pop(ctx); duk_push_object(ctx); return 1; }
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, "x");
+    x = duk_get_number_default(ctx, -1, 0.0);
+    duk_pop(ctx);
+    duk_get_prop_string(ctx, 0, "y");
+    y = duk_get_number_default(ctx, -1, 0.0);
+    duk_pop(ctx);
     duk_push_object(ctx);
-    for(i=0;i<6;i++) { duk_push_number(ctx,m[i]); duk_put_prop_string(ctx,-2,keys[i]); }
+    duk_push_number(ctx, a[0] * x + a[2] * y + a[4]);
+    duk_put_prop_string(ctx, -2, "x");
+    duk_push_number(ctx, a[1] * x + a[3] * y + a[5]);
+    duk_put_prop_string(ctx, -2, "y");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "z");
+    duk_push_number(ctx, 1.0); duk_put_prop_string(ctx, -2, "w");
+    return 1;
+}
+
+static duk_ret_t js_dom_matrix_to_string(duk_context *ctx) {
+    double a[6];
+    duk_push_this(ctx);
+    if (!dom_matrix_read(ctx, -1, a)) { duk_pop(ctx); duk_push_string(ctx, "matrix(1, 0, 0, 1, 0, 0)"); return 1; }
+    duk_pop(ctx);
+    duk_push_sprintf(ctx, "matrix(%g, %g, %g, %g, %g, %g)",
+                     a[0], a[1], a[2], a[3], a[4], a[5]);
+    return 1;
+}
+
+/* Push a fresh prototype carrying the methods (cheap: matrices are not hot). */
+static void dom_matrix_push_proto(duk_context *ctx) {
+    duk_push_object(ctx);
+    duk_push_c_function(ctx, js_dom_matrix_multiply, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "multiply");
+    duk_push_c_function(ctx, js_dom_matrix_translate, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "translate");
+    duk_push_c_function(ctx, js_dom_matrix_scale, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "scale");
+    duk_push_c_function(ctx, js_dom_matrix_rotate, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "rotate");
+    duk_push_c_function(ctx, js_dom_matrix_invert, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "invert");
+    duk_push_c_function(ctx, js_dom_matrix_transform_point, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "transformPoint");
+    duk_push_c_function(ctx, js_dom_matrix_to_string, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "toString");
+}
+
+static void dom_matrix_push(duk_context *ctx, const double m[6]) {
+    duk_idx_t obj;
+    duk_push_object(ctx);
+    obj = duk_get_top_index(ctx);
+    dom_matrix_write(ctx, obj, m);
+    dom_matrix_push_proto(ctx);
+    duk_set_prototype(ctx, obj);
+}
+
+/* new DOMMatrix() / new DOMMatrix([a,b,c,d,e,f]) / new DOMMatrix({a..f}) */
+/* (96) navigator helpers: the app version comes from the port's
+ * CWV_APP_VERSION define, and only the two touch-capable consoles report a
+ * touch point (Wii U GamePad, PS Vita screen). */
+static const char *js_ua_version(void) {
+#ifdef CWV_APP_VERSION
+    return CWV_APP_VERSION;
+#else
+    return "1.0";
+#endif
+}
+
+static int js_platform_has_touch(void) {
+    const char *name = cwv_platform_name();
+    if (!name) return 0;
+    if (strstr(name, "Wii U")) return 1;
+    if (strstr(name, "Vita")) return 1;
+    return 0;
+}
+
+static duk_ret_t js_navigator_java_enabled(duk_context *ctx) {
+    (void)ctx;
+    duk_push_false(ctx);
+    return 1;
+}
+
+static duk_ret_t js_dom_matrix_ctor(duk_context *ctx) {
+    double m[6] = {1,0,0,1,0,0};
+    if (duk_get_top(ctx) >= 1) (void)dom_matrix_read(ctx, 0, m);
+    dom_matrix_push(ctx, m);
+    return 1;
+}
+
+static duk_ret_t js_canvas_get_transform_method(duk_context *ctx) {
+    double m[6];
+    js_canvas_get_transform(ctx, m);
+    dom_matrix_push(ctx, m);      /* (96) a real DOMMatrix, like Chrome */
     return 1;
 }
 
@@ -3984,16 +4222,49 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_prop_string(ctx, -2, "innerHeight");
     duk_get_global_string(ctx, "Audio");
     duk_put_prop_string(ctx, -2, "Audio");
+    /* (96) DOMMatrix: getTransform() returns one, setTransform() takes one */
+    duk_push_c_function(ctx, js_dom_matrix_ctor, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "DOMMatrix");
     duk_put_global_string(ctx, "window");      /* window = { innerWidth, ... */
+    duk_push_c_function(ctx, js_dom_matrix_ctor, DUK_VARARGS);
+    duk_put_global_string(ctx, "DOMMatrix");
 
     /* Small navigator identity surface used by shared launch pages. This is
      * deliberately platform identity, not a claim of full browser UA/API
      * compatibility. */
+    /* (96) Navigator parity.  Pages feature-detect on these before enabling
+     * touch, offline or memory-heavy paths, so the values are honest about a
+     * console: one logical core, a small memory budget, a real UA string. */
     duk_push_object(ctx);
     duk_push_string(ctx, cwv_platform_name());
     duk_put_prop_string(ctx, -2, "platform");
-    duk_push_sprintf(ctx, "CWebView (%s)", cwv_platform_name());
+    duk_push_sprintf(ctx, "Mozilla/5.0 (CWebView; %s) CWebView/%s",
+                     cwv_platform_name(), js_ua_version());
     duk_put_prop_string(ctx, -2, "userAgent");
+    duk_push_string(ctx, "Mozilla"); duk_put_prop_string(ctx, -2, "appCodeName");
+    duk_push_string(ctx, "Netscape"); duk_put_prop_string(ctx, -2, "appName");
+    duk_push_sprintf(ctx, "5.0 (CWebView; %s)", cwv_platform_name());
+    duk_put_prop_string(ctx, -2, "appVersion");
+    duk_push_string(ctx, "Gecko"); duk_put_prop_string(ctx, -2, "product");
+    duk_push_string(ctx, "CWebView"); duk_put_prop_string(ctx, -2, "vendor");
+    duk_push_string(ctx, ""); duk_put_prop_string(ctx, -2, "vendorSub");
+    duk_push_string(ctx, "en-US"); duk_put_prop_string(ctx, -2, "language");
+    duk_push_array(ctx);
+    duk_push_string(ctx, "en-US"); duk_put_prop_index(ctx, -2, 0);
+    duk_put_prop_string(ctx, -2, "languages");
+    duk_push_boolean(ctx, 1); duk_put_prop_string(ctx, -2, "onLine");
+    duk_push_boolean(ctx, 0); duk_put_prop_string(ctx, -2, "cookieEnabled");
+    duk_push_boolean(ctx, 0); duk_put_prop_string(ctx, -2, "webdriver");
+    duk_push_null(ctx); duk_put_prop_string(ctx, -2, "doNotTrack");
+    /* one logical core: there is no Worker implementation to spread over more */
+    duk_push_int(ctx, 1); duk_put_prop_string(ctx, -2, "hardwareConcurrency");
+    /* Chrome's floor is 0.25 GB; consoles really are memory constrained, so
+     * pages should take their low-memory paths */
+    duk_push_number(ctx, 0.25); duk_put_prop_string(ctx, -2, "deviceMemory");
+    duk_push_int(ctx, js_platform_has_touch() ? 1 : 0);
+    duk_put_prop_string(ctx, -2, "maxTouchPoints");
+    duk_push_c_function(ctx, js_navigator_java_enabled, 0);
+    duk_put_prop_string(ctx, -2, "javaEnabled");
     duk_put_global_string(ctx, "navigator");
     duk_push_global_object(ctx);
     duk_get_prop_string(ctx, -1, "navigator");
