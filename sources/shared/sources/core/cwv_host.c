@@ -533,6 +533,8 @@ int cwv_host_console_key(CwvHost *host, int button, int down)
 {
     CwvRenderer *r;
     if (!host) return 0;
+    /* (100) opt-in: only pages that ask for the shim get pad-as-keyboard */
+    if (!cwv_key_shim_enabled()) return 0;
     /* the backend's userdata IS the renderer (see backend_pointer_event) */
     r = (CwvRenderer *)host->backend.userdata;
     return cwv_js_dispatch_console_key(r, button, down);

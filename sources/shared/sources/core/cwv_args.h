@@ -16,9 +16,13 @@
 #include <string.h>
 #include <ctype.h>
 
-#define CWV_ARG_CANVAS (1u << 0)
-#define CWV_ARG_WEBGL  (1u << 1)
-#define CWV_ARG_KNOWN (CWV_ARG_CANVAS | CWV_ARG_WEBGL)
+#define CWV_ARG_CANVAS  (1u << 0)
+#define CWV_ARG_WEBGL   (1u << 1)
+/* (100) Console pad -> keyboard events.  OFF by default: a shim only fits
+ * games with ordinary keyboard controls, so irregular input is handled by a
+ * per-game ModKit mod instead. */
+#define CWV_ARG_KEYSHIM (1u << 2)
+#define CWV_ARG_KNOWN (CWV_ARG_CANVAS | CWV_ARG_WEBGL | CWV_ARG_KEYSHIM)
 
 static unsigned cwv_args_parse(const char *value)
 {
@@ -38,6 +42,11 @@ static unsigned cwv_args_parse(const char *value)
         else if (len == sizeof("beta-enable-webgl") - 1 &&
                  memcmp(start, "beta-enable-webgl", len) == 0)
             flags |= CWV_ARG_WEBGL;
+        else if ((len == sizeof("enable-key-shim") - 1 &&
+                  memcmp(start, "enable-key-shim", len) == 0) ||
+                 (len == sizeof("beta-enable-keyshim") - 1 &&
+                  memcmp(start, "beta-enable-keyshim", len) == 0))
+            flags |= CWV_ARG_KEYSHIM;
     }
     return flags;
 }

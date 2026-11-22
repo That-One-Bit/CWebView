@@ -1,3 +1,24 @@
+## 2026-11-22 - Key shim becomes opt-in, Vita storage dir, ModKit bridge
+
+Owner direction: a built-in shim only suits games with ordinary keyboard
+controls, so per-game input belongs in a mod.
+
+- **The pad-to-keyboard shim is now a cwv-arg (100).** `enable-key-shim`
+  (alias `beta-enable-keyshim`) turns it on; without it `cwv_host_console_key()`
+  returns immediately.  Games with irregular input are served by a mod instead
+  of a wrong mapping.
+- **localStorage follows the data folder (100).** New
+  `cwv_platform_storage_dir()` / `cwv_platform_set_storage_dir()`; it defaults
+  to the app root and Vita points it at `ux0:data/CWebView/<TITLEID>`, the same
+  folder as `settings.cfg`, because `app0:` is read-only and page data could
+  never persist there.
+- **`mods/` added** with `console-input-bridge.js`: a self-contained ModKit
+  bridge that remaps console buttons onto a game's real controls
+  (`CwvConsoleKeys.bind/target/tap/map`), uses only APIs the engine implements,
+  and never touches the game's own files.  `mods/README.md` explains when to use
+  the cwv-arg shim and when to write a mod.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - Event listeners, console key mapping, localStorage
 
 Goal: get modded Lost in Firefly Forest running without touching the game, by

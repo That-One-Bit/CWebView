@@ -51,6 +51,10 @@ typedef unsigned short cwv_utf16;
 void        cwv_platform_set_app_root(const char *url_root, const char *path_root);
 const char *cwv_platform_url_root(void);   /* "file:///app0" (no trailing /) */
 const char *cwv_platform_path_root(void);
+/* (100) writable folder for page data (localStorage); defaults to the app
+ * root, ports with a separate data dir call the setter at boot. */
+const char *cwv_platform_storage_dir(void);
+void cwv_platform_set_storage_dir(const char *dir);
 /* Stable platform label for navigator.platform and platform-aware launchers. */
 const char *cwv_platform_name(void);  /* "app0:"        (no trailing /) */
 

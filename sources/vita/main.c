@@ -428,6 +428,8 @@ static void app_data_legacy_path(char *out,size_t cap,const char *file){
         snprintf(out,cap,"ux0:data/%s/%s/%s",VITA_TITLEID,ns,file?file:"settings.cfg");
 }
 
+static char s_app_data_root[256] = "";
+
 static void app_data_prepare(void){
     char root[256];
     const char *ns=app_data_dir();
@@ -435,6 +437,10 @@ static void app_data_prepare(void){
     sceIoMkdir("ux0:data",0777);
     sceIoMkdir("ux0:data/CWebView",0777);
     sceIoMkdir(root,0777);
+    /* (100) localStorage belongs beside settings.cfg: app0: is read-only, so
+     * without this the page store could never persist on Vita. */
+    snprintf(s_app_data_root,sizeof(s_app_data_root),"%s",root);
+    cwv_platform_set_storage_dir(s_app_data_root);
 }
 
 static void settings_load(void){

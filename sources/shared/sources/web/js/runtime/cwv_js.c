@@ -3503,7 +3503,10 @@ struct CwvLocalStorage {
 static struct CwvLocalStorage g_ls;
 
 static void ls_path(char *out, size_t cap) {
-    const char *root = cwv_platform_path_root();
+    /* (100) the writable data folder, which is the app folder everywhere
+     * except Vita (ux0:data/<TITLEID>, beside settings.cfg) */
+    const char *root = cwv_platform_storage_dir();
+    if (!root || !*root) root = cwv_platform_path_root();
     snprintf(out, cap, "%s/cwv_storage.txt", root ? root : ".");
 }
 

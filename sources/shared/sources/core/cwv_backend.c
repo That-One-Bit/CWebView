@@ -52,6 +52,7 @@ static int g_cwv_args_checked;
 static unsigned g_cwv_args_requested;
 
 int cwv_canvas_enabled(void) { return (g_cwv_args_requested & CWV_ARG_CANVAS) != 0; }
+int cwv_key_shim_enabled(void) { return (g_cwv_args_requested & CWV_ARG_KEYSHIM) != 0; }
 
 static void cwv_args_load_for_app(void (*log_fn)(const char *fmt, ...))
 {
@@ -136,6 +137,16 @@ void cwv_platform_set_app_root(const char *url_root, const char *path_root)
 }
 const char *cwv_platform_url_root(void)   { return g_app_url_root; }
 const char *cwv_platform_path_root(void) { return g_app_path_root; }
+
+/* (100) Where persistent page data lives (localStorage).  Ports override it
+ * when their writable data folder is not the app folder - Vita stores its
+ * settings.cfg under ux0:data/<TITLEID>, so storage belongs there too. */
+static const char *g_storage_dir = NULL;
+void cwv_platform_set_storage_dir(const char *dir) { g_storage_dir = dir; }
+const char *cwv_platform_storage_dir(void)
+{
+    return (g_storage_dir && *g_storage_dir) ? g_storage_dir : g_app_path_root;
+}
 
 /* URL under the app root -> physical path under the path root. Query and
  * fragment suffixes are stripped before file lookup. */
