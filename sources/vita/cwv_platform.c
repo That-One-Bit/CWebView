@@ -186,6 +186,13 @@ void cwv_draw_texture(void *tex, float x, float y) {
 void cwv_draw_texture_scale(void *tex, float x, float y, float xs, float ys) {
     vita2d_draw_texture_scale((const vita2d_texture *)tex, x, y, xs, ys);
 }
+void cwv_draw_texture_scale_rot(void *tex, float x, float y,
+                                float xs, float ys, float degrees) {
+    if (!tex) return;
+    /* vita2d rotates around (x, y), which is exactly the centre contract. */
+    vita2d_draw_texture_scale_rotate((vita2d_texture *)tex, x, y, xs, ys,
+                                     degrees * 0.01745329252f);
+}
 void cwv_draw_texture_part(void *tex, float x, float y,
                            float tx, float ty, float tw, float th) {
     vita2d_draw_texture_part((vita2d_texture *)tex, x, y, tx, ty, tw, th);

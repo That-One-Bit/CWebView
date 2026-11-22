@@ -167,15 +167,17 @@ void cwv_cursor_show(CwvCursor *c, int visible)
  * (x, y).  Built from the rect primitive only - every port has it. */
 void cwv_cursor_set_rotation(CwvCursor *c, float degrees)
 {
-    int quad;
     if (!c) return;
     while (degrees < 0.0f) degrees += 360.0f;
     while (degrees >= 360.0f) degrees -= 360.0f;
-    quad = (int)((degrees + 45.0f) / 90.0f) & 3;
-    c->rot = quad;
+    c->rot_deg = degrees;
 }
 
-int cwv_cursor_rotation(const CwvCursor *c) { return c ? c->rot : 0; }
+int cwv_cursor_rotation(const CwvCursor *c)
+{
+    if (!c) return 0;
+    return (int)((c->rot_deg + 45.0f) / 90.0f) & 3;   /* arrow quadrant */
+}
 
 /* One axis-aligned rect, offset (dx,dy) from the tip, rotated by quadrant.
  * A 90 degree turn keeps rects axis-aligned, so no polygon work is needed. */
@@ -183,7 +185,7 @@ static void rect_rot(const CwvCursor *c, float dx, float dy,
                      float w, float h, unsigned color)
 {
     float nx, ny, nw, nh;
-    switch (c->rot & 3) {
+    switch (cwv_cursor_rotation(c)) {
     case 1:  nx = c->x - dy - h; ny = c->y + dx;     nw = h; nh = w; break;
     case 2:  nx = c->x - dx - w; ny = c->y - dy - h; nw = w; nh = h; break;
     case 3:  nx = c->x + dy;     ny = c->y - dx - w; nw = h; nh = w; break;
@@ -242,8 +244,16 @@ void cwv_cursor_draw(const CwvCursor *c)
         } else {
             hx = 0; hy = 0;
         }
-        cwv_draw_texture_scale((void *)art, c->x - (float)hx,
-                               c->y - (float)hy, 1.0f, 1.0f);
+        if (c->rot_deg > 0.5f && c->rot_deg < 359.5f) {
+            /* (91) full-angle rotation around the art's own anchor */
+            float ax = c->x - (float)hx + (float)w * 0.5f;
+            float ay = c->y - (float)hy + (float)h * 0.5f;
+            cwv_draw_texture_scale_rot((void *)art, ax, ay, 1.0f, 1.0f,
+                                       c->rot_deg);
+        } else {
+            cwv_draw_texture_scale((void *)art, c->x - (float)hx,
+                                   c->y - (float)hy, 1.0f, 1.0f);
+        }
     } else {
         /* no art anywhere: the code arrow IS the pointer - its tip is
          * always the exact pointer position, hotspot-independent. */

@@ -914,6 +914,18 @@ void cwv_draw_texture(void *tex, float x, float y) {
                       (float)cwv_tex_height(tex) * WIIU_FIT_Y };
     SDL_RenderCopyF(g_rend, (SDL_Texture *)tex, NULL, &dst);
 }
+void cwv_draw_texture_scale_rot(void *tex, float x, float y,
+                                float xs, float ys, float degrees) {
+    if (!g_rend || !tex) return;
+    {
+        float w = cwv_tex_width(tex) * xs * WIIU_FIT_X;
+        float h = cwv_tex_height(tex) * ys * WIIU_FIT_Y;
+        SDL_FRect dst = { x * WIIU_FIT_X - w * 0.5f, y * WIIU_FIT_Y - h * 0.5f, w, h };
+        SDL_RenderCopyExF(g_rend, (SDL_Texture *)tex, NULL, &dst,
+                          (double)degrees, NULL, SDL_FLIP_NONE);
+    }
+}
+
 void cwv_draw_texture_scale(void *tex, float x, float y, float xs, float ys) {
     if (!g_rend || !tex) return;
     SDL_FRect dst = { x * WIIU_FIT_X, y * WIIU_FIT_Y,
@@ -951,18 +963,67 @@ static SDL_AudioDeviceID s_cwv_audio_device;
 static unsigned char *s_cwv_audio_copy;
 static Uint32 s_cwv_audio_bytes;
 int cwv_audio_platform_play(const int16_t *samples, size_t frames, unsigned rate, unsigned channels, int loop, double volume) {
-    SDL_AudioSpec want; size_t count, i;
+    SDL_AudioSpec want, have; size_t count, i;
+    unsigned out_rate = rate;
     (void)loop;
     if (!samples || !frames || (channels != 1 && channels != 2) || frames > 0x7FFFFFFFu / channels) return -1;
     cwv_audio_platform_stop();
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return -1;
-    SDL_zero(want); want.freq = (int)rate; want.format = AUDIO_S16SYS; want.channels = (Uint8)channels; want.samples = 1024;
-    s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, NULL, 0);
-    if (!s_cwv_audio_device) return -1;
-    count = frames * channels; s_cwv_audio_bytes = (Uint32)(count * sizeof(int16_t));
-    s_cwv_audio_copy = (unsigned char *)malloc(s_cwv_audio_bytes);
-    if (!s_cwv_audio_copy) { cwv_audio_platform_stop(); return -1; }
-    for (i = 0; i < count; ++i) { double v = samples[i] * volume; if (v < -32768) v = -32768; if (v > 32767) v = 32767; ((int16_t *)s_cwv_audio_copy)[i] = (int16_t)v; }
+    SDL_zero(want); want.freq = (int)rate; want.format = AUDIO_S16SYS;
+    want.channels = (Uint8)channels; want.samples = 1024;
+    SDL_zero(have);
+    s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+    if (!s_cwv_audio_device) {
+        /* (91) The AX backend does not accept every source rate (a 32 kHz
+         * CWA asset from the Wii profile, for example).  Retry at 48 kHz and
+         * resample, instead of failing to a silent page. */
+        fprintf(stderr, "audio: %u Hz/%uch open failed, retrying at 48000\n",
+                rate, channels);
+        SDL_zero(want); want.freq = 48000; want.format = AUDIO_S16SYS;
+        want.channels = (Uint8)channels; want.samples = 1024;
+        SDL_zero(have);
+        s_cwv_audio_device = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+        if (!s_cwv_audio_device) {
+            fprintf(stderr, "audio: open failed at 48000 Hz/%uch too\n", channels);
+            return -1;
+        }
+        out_rate = have.freq ? (unsigned)have.freq : 48000u;
+        fprintf(stderr, "audio: playing at %u Hz (source %u Hz)\n", out_rate, rate);
+    }
+    count = frames * channels;
+    if (out_rate == rate) {
+        s_cwv_audio_bytes = (Uint32)(count * sizeof(int16_t));
+        s_cwv_audio_copy = (unsigned char *)malloc(s_cwv_audio_bytes);
+        if (!s_cwv_audio_copy) { cwv_audio_platform_stop(); return -1; }
+        for (i = 0; i < count; ++i) {
+            double v = samples[i] * volume;
+            if (v < -32768) v = -32768; if (v > 32767) v = 32767;
+            ((int16_t *)s_cwv_audio_copy)[i] = (int16_t)v;
+        }
+    } else {
+        /* linear resample to the device rate, one interleaved pass */
+        double step = (double)rate / (double)out_rate;
+        size_t out_frames = (size_t)((double)frames / step);
+        size_t f;
+        if (!out_frames) { cwv_audio_platform_stop(); return -1; }
+        s_cwv_audio_bytes = (Uint32)(out_frames * channels * sizeof(int16_t));
+        s_cwv_audio_copy = (unsigned char *)malloc(s_cwv_audio_bytes);
+        if (!s_cwv_audio_copy) { cwv_audio_platform_stop(); return -1; }
+        for (f = 0; f < out_frames; f++) {
+            double pos = (double)f * step;
+            size_t i0 = (size_t)pos;
+            size_t i1 = i0 + 1 < frames ? i0 + 1 : i0;
+            double frac = pos - (double)i0;
+            unsigned c;
+            for (c = 0; c < channels; c++) {
+                double a = samples[i0 * channels + c];
+                double b = samples[i1 * channels + c];
+                double v = (a + (b - a) * frac) * volume;
+                if (v < -32768) v = -32768; if (v > 32767) v = 32767;
+                ((int16_t *)s_cwv_audio_copy)[f * channels + c] = (int16_t)v;
+            }
+        }
+    }
     if (SDL_QueueAudio(s_cwv_audio_device, s_cwv_audio_copy, s_cwv_audio_bytes) != 0) { cwv_audio_platform_stop(); return -1; }
     SDL_PauseAudioDevice(s_cwv_audio_device, 0); return 0;
 }

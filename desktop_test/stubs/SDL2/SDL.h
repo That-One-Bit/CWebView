@@ -139,6 +139,9 @@ void SDL_DestroyTexture(SDL_Texture *t);
 int SDL_SetTextureBlendMode(SDL_Texture *t, int mode);
 int SDL_RenderCopy(SDL_Renderer *r, SDL_Texture *t, const void *srcrect, const void *dstrect);
 int SDL_RenderCopyF(SDL_Renderer *r, SDL_Texture *t, const void *srcrect, const SDL_FRect *dstrect);
+#define SDL_FLIP_NONE 0
+int SDL_RenderCopyExF(SDL_Renderer *r, SDL_Texture *t, const void *srcrect,
+                      const SDL_FRect *dstrect, double angle, const void *center, int flip);
 int SDL_RenderFillRectF(SDL_Renderer *r, const SDL_FRect *rect);
 int SDL_RenderDrawLinesF(SDL_Renderer *r, const SDL_PointF *points, int count);
 int SDL_RenderGeometry(SDL_Renderer *r, SDL_Texture *t, const SDL_Vertex *verts, int nverts, int *indices, int nindices);

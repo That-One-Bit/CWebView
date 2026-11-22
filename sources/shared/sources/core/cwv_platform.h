@@ -131,6 +131,11 @@ void cwv_clip_disable(void);
 void cwv_draw_rectangle(float x, float y, float w, float h, unsigned color);
 void cwv_draw_fill_circle(float x, float y, float radius, unsigned color);
 void cwv_draw_texture(void *tex, float x, float y);
+/* (91) Rotated texture draw for the pointer cursor.  (x, y) is the CENTRE of
+ * the destination and `degrees` rotates clockwise, matching CSS.  Ports that
+ * cannot rotate fall back to an unrotated draw. */
+void cwv_draw_texture_scale_rot(void *tex, float x, float y,
+                                float xs, float ys, float degrees);
 void cwv_draw_texture_scale(void *tex, float x, float y,
                             float xs, float ys);
 void cwv_draw_texture_part(void *tex, float x, float y,

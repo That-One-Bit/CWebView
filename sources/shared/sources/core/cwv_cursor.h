@@ -43,7 +43,7 @@ typedef struct CwvCursor {
     void *art;         /* loaded texture handle; NULL = code arrow */
     int   art_w, art_h;
     int   hotspot;     /* CWV_CURSOR_TIP or CWV_CURSOR_CENTER */
-    int   rot;         /* (90) 0..3 quadrants, clockwise */
+    float rot_deg;     /* (91) clockwise degrees, 0..360 */
 
     /* CSS cursor state (2026-09-26 (45)) */
     int   style;         /* CWV_CSTYLE_* currently applied */
@@ -82,12 +82,11 @@ void cwv_cursor_set_style(CwvCursor *c, const void *info);
 
 void cwv_cursor_place(CwvCursor *c, float x, float y, int screen_w, int screen_h);
 
-/* (90) Cursor rotation, requested by the owner: a Wiimote rolled left makes
- * the pointer point left while its position stays put.  Positive degrees
- * rotate the art CLOCKWISE; the value is snapped to the nearest 90 degrees
- * because the code-drawn arrow (and console texture draws) are quadrant
- * based.  PNG art is currently drawn unrotated - only the fallback arrow
- * rotates until the ports expose a rotated texture draw. */
+/* (91) Cursor rotation, requested by the owner: a Wiimote rolled left makes
+ * the pointer point left while its position stays put.  Degrees are stored
+ * as-is (full 360 range, clockwise) and art is drawn through the platform's
+ * rotated texture draw.  The code-drawn fallback arrow snaps to the nearest
+ * 90 degrees because it is built from axis-aligned rects. */
 void cwv_cursor_set_rotation(CwvCursor *c, float degrees);
 int  cwv_cursor_rotation(const CwvCursor *c);   /* 0..3 quadrants */
 void cwv_cursor_show(CwvCursor *c, int visible);

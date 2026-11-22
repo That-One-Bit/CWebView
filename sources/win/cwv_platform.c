@@ -492,6 +492,43 @@ void cwv_draw_texture(void *tex, float x, float y) {
     if (!t) return;
     blit_scaled(t, x, y, 0, 0, t->w, t->h, 1.0f, 1.0f);
 }
+/* (91) Arbitrary-angle cursor art: inverse-map each destination pixel of the
+ * rotated quad back into texture space and blend it.  Nearest neighbour is
+ * enough here - the only caller is the 24-48px pointer. */
+void cwv_draw_texture_scale_rot(void *tex, float x, float y,
+                                float xs, float ys, float degrees) {
+    const WinTex *t = (const WinTex *)tex;
+    float rad, cs, sn, dw, dh, r;
+    int px, py, x0, y0, x1, y1;
+    if (!t) return;
+    if (degrees == 0.0f) { cwv_draw_texture_scale(tex, x, y, xs, ys); return; }
+    if (!s_pixels) return;
+    rad = degrees * 0.01745329252f;
+    cs = cosf(rad); sn = sinf(rad);
+    dw = (float)t->w * xs; dh = (float)t->h * ys;
+    r = sqrtf(dw * dw + dh * dh) * 0.5f + 1.0f;
+    x0 = (int)(x - r); y0 = (int)(y - r);
+    x1 = (int)(x + r); y1 = (int)(y + r);
+    for (py = y0; py <= y1; py++) {
+        for (px = x0; px <= x1; px++) {
+            float dx = (float)px + 0.5f - x;
+            float dy = (float)py + 0.5f - y;
+            /* undo the rotation, then normalise into texture coordinates */
+            float u = dx * cs + dy * sn;
+            float v = -dx * sn + dy * cs;
+            float tx, ty;
+            const unsigned char *p;
+            if (u < -dw * 0.5f || u > dw * 0.5f || v < -dh * 0.5f || v > dh * 0.5f)
+                continue;
+            tx = (u + dw * 0.5f) / xs;
+            ty = (v + dh * 0.5f) / ys;
+            if (tx < 0.0f || ty < 0.0f || tx >= (float)t->w || ty >= (float)t->h)
+                continue;
+            p = tex_px((WinTex *)t, (int)tx, (int)ty);
+            if (p) blend_pixel(px, py, p[0], p[1], p[2], p[3]);
+        }
+    }
+}
 void cwv_draw_texture_scale(void *tex, float x, float y, float xs, float ys) {
     const WinTex *t = (const WinTex *)tex;
     if (!t) return;

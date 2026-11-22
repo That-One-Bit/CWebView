@@ -83,6 +83,8 @@ void vita2d_set_clear_color(unsigned int color);
 void vita2d_draw_fill_circle(float x, float y, float radius, unsigned int color);
 void vita2d_draw_texture(const vita2d_texture *t, float x, float y);
 void vita2d_draw_line(float x0, float y0, float x1, float y1, unsigned int color);
+void vita2d_draw_texture_scale_rotate(const vita2d_texture *t, float x, float y,
+                                      float sx, float sy, float rad);
 void vita2d_draw_texture_scale(const vita2d_texture *t, float x, float y,
                                float x_scale, float y_scale);
 

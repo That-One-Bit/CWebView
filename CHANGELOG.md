@@ -1,3 +1,25 @@
+## 2026-11-22 - Full-angle cursor rotation, Wii U audio rate fallback
+
+- Cursor rotation is now continuous (owner request): `CwvCursor.rot_deg` stores
+  0-360 clockwise degrees and `cwv_cursor_set_rotation()` no longer snaps to
+  quadrants.  Art is drawn through a new shared hook,
+  `cwv_draw_texture_scale_rot(tex, cx, cy, xs, ys, degrees)`, implemented for
+  Vita (`vita2d_draw_texture_scale_rotate`), Wii U (`SDL_RenderCopyExF`), Wii
+  (`GRRLIB_DrawImg` with an angle) and Windows (inverse-mapped rotated blit).
+  The code-drawn fallback arrow still snaps to 90 degree steps because it is
+  built from axis-aligned rects; PNG art rotates smoothly.
+- Wii U audio: `SDL_OpenAudioDevice` previously demanded the exact source rate,
+  so a 32 kHz CWA asset (the Wii quality profile) or any rate the AX backend
+  rejects produced silence.  Playback now retries at 48 kHz and linearly
+  resamples, logging both the failure and the rate it settled on.
+- Cursor input for CWMenu: Wii and Wii U both forward pointer taps to
+  `cwv_menu_ui_touch()` (down and up), which dispatches against the active
+  template, including `CWV_MENU_CUSTOM` CWM scripts.  Verified in the port
+  sources; the CWA/audio rate fallback above was the reason menu audio and
+  page audio could fail on the same build.
+- Gates: SDL/vita2d/GRRLIB stubs gained the rotated-draw declarations;
+  `FAILURES=0` across all 33 gates.
+
 ## 2026-11-21 - Wii entry recovery + diagnostics, cursor rotation, pinch zoom
 
 Field report: the Wii build reached the engine but the page and CWM both failed

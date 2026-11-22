@@ -433,6 +433,16 @@ void cwv_draw_texture_scale(void *tex, float x, float y, float xs, float ys) {
     if (!tex) return;
     GRRLIB_DrawImg(x, y, (GRRLIB_texImg *)tex, 0, xs, ys, 0xFFFFFFFF);
 }
+void cwv_draw_texture_scale_rot(void *tex, float x, float y,
+                                float xs, float ys, float degrees) {
+    GRRLIB_texImg *t = (GRRLIB_texImg *)tex;
+    if (!t) return;
+    /* GRRLIB rotates around the image centre: hand it the top-left of the
+     * centred destination so the pivot matches the other ports. */
+    GRRLIB_DrawImg(x - (float)t->w * xs * 0.5f,
+                   y - (float)t->h * ys * 0.5f,
+                   t, degrees, xs, ys, 0xFFFFFFFF);
+}
 /* Part draws go through GRRLIB_DrawPart (added in GRRLIB 4.4): the
  * source rect (tx,ty,tw,th) is TEXTURE pixels, exactly the semantics the
  * engine passes (same contract as the Wii U SDL srcrect).  Background

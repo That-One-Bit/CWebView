@@ -148,6 +148,11 @@ void cwv_draw_fill_circle(float x, float y, float radius, unsigned color) {
 void cwv_draw_texture(void *tex, float x, float y) {
     vita2d_draw_texture((vita2d_texture *)tex, x, y);
 }
+void cwv_draw_texture_scale_rot(void *tex, float x, float y,
+                                float xs, float ys, float degrees) {
+    (void)degrees;
+    cwv_draw_texture_scale(tex, x, y, xs, ys);
+}
 void cwv_draw_texture_scale(void *tex, float x, float y, float xs, float ys) {
     vita2d_draw_texture_scale((const vita2d_texture *)tex, x, y, xs, ys);
 }
