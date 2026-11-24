@@ -1,3 +1,28 @@
+## 2026-11-23 - LIFF console input mod, window.on<type> dispatch
+
+The LIFF fixture in `experimental/liff-port` is the real mLIFF build; the mod now
+exists instead of a plan.
+
+- **`window.on<type>` handlers fire (101).** `js_dispatch` builds the event once
+  (`js_push_event`) and now also calls `window.onkeydown`/`onkeyup`/`onmouseup`
+  property handlers, not just `addEventListener` callbacks.  This is what the
+  GameMaker HTML5 runtime uses, so LIFF could never have seen engine input
+  without it.
+- **Raw console event channel (101).** `cwv_js_dispatch_console_key()` always
+  raises a `'cwkbutton'` window event carrying `button` and `down`, then applies
+  the keyboard shim only when `enable-key-shim` is on.  Mods get raw console
+  input without the engine guessing at a mapping.
+- **`window.CwvInput` (101).** `pointerX`/`pointerY` track the engine cursor, so
+  a mod can synthesise a click where the cursor actually is.
+- **`experimental/liff-port/mods/console-input`** - the mod itself.  LIFF reads
+  arrows (37-40) and WASD, and interacts with `mouse_check_button(1)`, so the mod
+  maps DPAD to arrows, A to a click at the cursor, B to Escape, X to Space and
+  START to Enter.  The game's own files are untouched.
+- **`tools/bundle_liff_mods.py`** rebuilds `web/mods_bundled.js` from the mod
+  sources, preserving pre-bundled entries (FireflyPet) and the sprite-layout
+  blobs that follow the array.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-22 - Key shim becomes opt-in, Vita storage dir, ModKit bridge
 
 Owner direction: a built-in shim only suits games with ordinary keyboard

@@ -4568,6 +4568,13 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_dup(ctx, -1);
     duk_put_prop_string(ctx, -3, "localStorage");
     duk_put_global_string(ctx, "localStorage");
+    /* (101) CwvInput: what a mod needs to synthesise input the engine owns */
+    duk_push_object(ctx);
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "pointerX");
+    duk_push_number(ctx, 0.0); duk_put_prop_string(ctx, -2, "pointerY");
+    duk_dup(ctx, -1);
+    duk_put_prop_string(ctx, -3, "CwvInput");
+    duk_put_global_string(ctx, "CwvInput");
     /* (99) event constructors, on window AND as bare globals (Chrome has
      * both, and shims call the bare name) */
     {
@@ -5265,6 +5272,17 @@ int cwv_js_dispatch_key(CwvRenderer *r, const char *key, const char *code,
 
 int cwv_js_dispatch_pointer(CwvRenderer *r, const char *type, double x, double y) {
     if (!js_is_active(r)) return 0;
+    /* (101) remember the cursor for mods: a mod that maps A -> click needs to
+     * know WHERE the cursor is, and the engine owns the cursor. */
+    duk_push_global_object(r->js->ctx);
+    duk_get_prop_string(r->js->ctx, -1, "CwvInput");
+    if (duk_is_object(r->js->ctx, -1)) {
+        duk_push_number(r->js->ctx, x);
+        duk_put_prop_string(r->js->ctx, -2, "pointerX");
+        duk_push_number(r->js->ctx, y);
+        duk_put_prop_string(r->js->ctx, -2, "pointerY");
+    }
+    duk_pop_2(r->js->ctx);
     return js_dispatch(r, -1, type, NULL, NULL, 0, x, y, 0);
 }
 
@@ -5291,8 +5309,53 @@ static const struct CwvConsoleKey k_console_keys[] = {
     { CWV_CKEY_TWO,    "2",          "Digit2",     50 }
 };
 
+/* (101) Raw console event: always raised, never translated.  A mod listens for
+ * it and decides what the game should see, which is how irregular control
+ * schemes are supported without the engine guessing. */
+static void js_dispatch_console_raw(CwvRenderer *r, int button, int down) {
+    int i;
+    if (!js_is_active(r)) return;
+    for (i = 0; i < r->js->listener_count; i++) {
+        duk_context *ctx;
+        if (r->js->listeners[i].node_index != -1) continue;
+        if (strcmp(r->js->listeners[i].type, "cwkbutton")) continue;
+        ctx = r->js->ctx;
+        duk_push_global_object(ctx);
+        duk_get_prop_string(ctx, -1, "__vw_events");
+        duk_get_prop_string(ctx, -1, r->js->listeners[i].fn_key);
+        if (duk_is_function(ctx, -1)) {
+            duk_push_object(ctx);
+            duk_push_string(ctx, "cwkbutton");
+            duk_put_prop_string(ctx, -2, "type");
+            duk_push_int(ctx, button);
+            duk_put_prop_string(ctx, -2, "button");
+            duk_push_boolean(ctx, down ? 1 : 0);
+            duk_put_prop_string(ctx, -2, "down");
+            duk_push_int(ctx, down ? 1 : 0);
+            duk_put_prop_string(ctx, -2, "pressed");
+            duk_push_c_function(ctx, vw_event_prevent_default, 0);
+            duk_put_prop_string(ctx, -2, "preventDefault");
+            if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) {
+                char line[VW_CONSOLE_LINE];
+                snprintf(line, sizeof(line), "cwkbutton listener: %s",
+                         duk_safe_to_string(ctx, -1));
+                js_console_add(r->js, "error", line);
+            }
+            duk_pop(ctx);
+        } else {
+            duk_pop(ctx);
+        }
+        duk_pop_2(ctx);
+    }
+}
+
 int cwv_js_dispatch_console_key(CwvRenderer *r, int button, int down) {
     size_t i;
+    if (!js_is_active(r)) return 0;
+    js_dispatch_console_raw(r, button, down);
+    /* The keyboard translation stays opt-in: it only suits games with ordinary
+     * keyboard controls, and a mod handles everything else. */
+    if (!cwv_key_shim_enabled()) return 0;
     for (i = 0; i < sizeof(k_console_keys) / sizeof(k_console_keys[0]); i++) {
         if (k_console_keys[i].button != button) continue;
         return cwv_js_dispatch_key(r, k_console_keys[i].key,
@@ -5310,11 +5373,81 @@ int cwv_js_dispatch_console_key(CwvRenderer *r, int button, int down) {
  * One builder for every event the engine raises, so click, key and pointer
  * events all reach listeners with the same shape a browser gives them.
  * node_index == -1 targets window/document listeners (what a mod shim uses). */
+/* (101) Build one event object on the stack.  Shared by listener dispatch and
+ * by the window.on<type> property handlers below. */
+static void js_push_event(duk_context *ctx, int node_index, const char *type,
+                          const char *key, const char *code, int key_code,
+                          double cx, double cy, int repeat) {
+    duk_push_object(ctx);
+    duk_push_string(ctx, type);
+    duk_put_prop_string(ctx, -2, "type");
+    if (node_index >= 0) {
+        js_push_element(ctx, node_index);
+        duk_put_prop_string(ctx, -2, "target");
+        js_push_element(ctx, node_index);
+        duk_put_prop_string(ctx, -2, "currentTarget");
+    }
+    if (key) {
+        duk_push_string(ctx, key);
+        duk_put_prop_string(ctx, -2, "key");
+        duk_push_string(ctx, code ? code : key);
+        duk_put_prop_string(ctx, -2, "code");
+        duk_push_int(ctx, key_code);
+        duk_put_prop_string(ctx, -2, "keyCode");
+        duk_push_int(ctx, key_code);
+        duk_put_prop_string(ctx, -2, "which");
+        duk_push_boolean(ctx, repeat ? 1 : 0);
+        duk_put_prop_string(ctx, -2, "repeat");
+    }
+    if (cx != 0.0 || cy != 0.0) {
+        duk_push_number(ctx, cx);
+        duk_put_prop_string(ctx, -2, "clientX");
+        duk_push_number(ctx, cy);
+        duk_put_prop_string(ctx, -2, "clientY");
+        duk_push_number(ctx, cx);
+        duk_put_prop_string(ctx, -2, "pageX");
+        duk_push_number(ctx, cy);
+        duk_put_prop_string(ctx, -2, "pageY");
+    }
+    duk_push_boolean(ctx, 0);
+    duk_put_prop_string(ctx, -2, "defaultPrevented");
+    duk_push_c_function(ctx, vw_event_prevent_default, 0);
+    duk_put_prop_string(ctx, -2, "preventDefault");
+    duk_push_c_function(ctx, vw_event_stop_propagation, 0);
+    duk_put_prop_string(ctx, -2, "stopPropagation");
+}
+
 static int js_dispatch(CwvRenderer *r, int node_index, const char *type,
                        const char *key, const char *code, int key_code,
                        double cx, double cy, int repeat) {
     int i, prevented = 0;
     if (!js_is_active(r)) return 0;
+    /* (101) window.on<type> property handlers.  GameMaker's HTML5 runtime (and
+     * plenty of older games) assign window.onkeydown rather than calling
+     * addEventListener, so both paths have to fire. */
+    if (node_index == -1) {
+        char prop[32];
+        snprintf(prop, sizeof(prop), "on%s", type);
+        duk_push_global_object(r->js->ctx);
+        duk_get_prop_string(r->js->ctx, -1, "window");
+        if (duk_is_object(r->js->ctx, -1)) {
+            duk_get_prop_string(r->js->ctx, -1, prop);
+            if (duk_is_function(r->js->ctx, -1)) {
+                js_push_event(r->js->ctx, node_index, type, key, code, key_code,
+                              cx, cy, repeat);
+                if (duk_pcall(r->js->ctx, 1) != DUK_EXEC_SUCCESS) {
+                    char line[VW_CONSOLE_LINE];
+                    snprintf(line, sizeof(line), "%s handler: %s", prop,
+                             duk_safe_to_string(r->js->ctx, -1));
+                    js_console_add(r->js, "error", line);
+                }
+                duk_pop(r->js->ctx);
+            } else {
+                duk_pop(r->js->ctx);
+            }
+        }
+        duk_pop_2(r->js->ctx);
+    }
     for (i = 0; i < r->js->listener_count; i++) {
         duk_context *ctx;
         if (r->js->listeners[i].node_index != node_index) continue;

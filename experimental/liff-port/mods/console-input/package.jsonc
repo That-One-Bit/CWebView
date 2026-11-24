@@ -1,0 +1,13 @@
+{
+  "name": "ConsoleInput",
+  "title": "Console Input",
+  "version": "1.0.0",
+  "author": "CWebView",
+  "description": "Maps CWebView console buttons onto Lost in Firefly Forest's own controls: DPAD moves, A interacts (click at the cursor), B backs out, X jumps. No game files are modified.",
+  "main": "init.js",
+  "dependencies": [],
+  "gameMinVersion": 1,
+  "console": {
+    "consoleinput": "consoleinput - report the current button mapping in the log"
+  }
+}
