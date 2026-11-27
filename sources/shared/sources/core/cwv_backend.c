@@ -571,15 +571,39 @@ void resolve_url(const char *base, const char *ref, char *out, size_t cap) {
 
 /* Load any resource: app0:/ files first, then http(s) via the
  * platform seam (cwv_console_fetch_bin - see cwv_platform.h). */
+static int load_text_file(const char *path, char **out); /* defined below */
+
 int load_resource(CwvRenderer *r, const char *url,
                          unsigned char **data, size_t *size) {
     (void)r;
     if (!url) return -1;
     {
         char path[1024];
-        if (app_url_to_path(url, path, sizeof(path)) == 0) {
+        int maprc = app_url_to_path(url, path, sizeof(path));
+#ifdef CWV_RESOURCE_DEBUG
+        fprintf(stderr, "[res] url=%s maprc=%d path=%s\n", url, maprc, maprc == 0 ? path : "(none)");
+#endif
+        if (maprc == 0) {
         char *p = NULL;
-        int rc = load_file(path, &p);
+        size_t plen = strlen(path);
+        int is_text = 0;
+        if (plen > 3) {
+            const char *ext = path + plen;
+            /* walk back to the dot and KEEP it: ext ends up as ".js" */
+            while (ext > path && ext[-1] != '.') ext--;
+            if (ext > path) ext--;
+            /* case-insensitive extension match, local helper: cwv_backend.c
+             * must not depend on the JS layer for a filename test */
+            if (ci_ncmp(ext, ".js", 3) == 0 || ci_ncmp(ext, ".mjs", 4) == 0 ||
+                ci_ncmp(ext, ".ts", 3) == 0 || ci_ncmp(ext, ".css", 4) == 0 ||
+                ci_ncmp(ext, ".json", 5) == 0)
+                is_text = 1;
+        }
+        int rc = is_text ? load_text_file(path, &p) : load_file(path, &p);
+#ifdef CWV_RESOURCE_DEBUG
+        fprintf(stderr, "[res] %s text=%d size=%ld rc=%d\n", path, is_text,
+                (long)cwv_file_size(path), rc);
+#endif
         if (rc < 0) return rc;
         *data = (unsigned char *)p;
         *size = (size_t)cwv_file_size(path);
@@ -687,6 +711,28 @@ static void img_diag(CwvRenderer *r, const char *url, const char *why,
      * runtime log (VWWV.log) - always, context or not. */
     if (r && r->runtime_log)
         r->runtime_log("IMG: %.380s", buf);
+}
+
+/* Scripts and stylesheets get their own text reader (103).  load_file's
+ * VW_MAX_HTML cap is the PARSER's contract for the page itself; a game bundle
+ * is routinely megabytes, and a capped read made every large local script fail
+ * with "cannot load script" even though the file was right there. */
+#define CWV_MAX_SCRIPT_BYTES (16 * 1024 * 1024)
+static int load_text_file(const char *path, char **out) {
+    long fsize = cwv_file_size(path);
+    int fd, got;
+    char *buf;
+    if (fsize < 0 || fsize > CWV_MAX_SCRIPT_BYTES) return -1;
+    fd = cwv_file_open_read(path);
+    if (fd < 0) return -2;
+    buf = (char *)malloc((size_t)fsize + 1);
+    if (!buf) { cwv_file_close(fd); return -3; }
+    got = cwv_file_read(fd, buf, (int)fsize);
+    cwv_file_close(fd);
+    if (got < 0) { free(buf); return -4; }
+    buf[got] = 0;
+    *out = buf;
+    return 0;
 }
 
 /* Images get their OWN file reader: pages cap at VW_MAX_HTML (256 KB, the

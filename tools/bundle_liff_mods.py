@@ -47,7 +47,12 @@ def main() -> int:
 
     src = BUNDLE.read_text()
     start = src.find("window.__MODKIT_BUNDLED = [")
-    end = src.find("];", start)
+    # the array closes with a line that is just "]" (build.py writes "];",
+    # earlier rewrites left a bare "]"), so anchor on the line, not the pair
+    end = src.find("\n]", start)
+    if end < 0:
+        end = src.find("];", start)
+    close = src.find("]", end) if end >= 0 else -1
     if start < 0 or end < 0:
         print("cannot find the bundled array", file=sys.stderr)
         return 1
@@ -67,7 +72,10 @@ def main() -> int:
     for name, b64 in ordered:
         body += '  { name: "%s", b64: "%s" },\n' % (name, b64)
     body += "]"
-    BUNDLE.write_text(src[:start] + body + src[end + 2:])
+    rest = src[close + 1:] if close >= 0 else ""
+    if rest.startswith(";"):
+        rest = rest[1:]
+    BUNDLE.write_text(src[:start] + body + rest)
     print("bundled:", ", ".join(n for n, _ in entries))
     return 0
 

@@ -21,7 +21,20 @@ Maps CWebView console buttons onto the game's own controls:
 The game reads the keyboard through `window.onkeydown`/`window.onkeyup` (the
 GameMaker HTML5 runtime) and interacts through `mouse_check_button(1)`, so the
 mod feeds exactly those. It listens to CWebView's raw console event
-(`'cwkbutton'`, carrying `button` and `down`) and does the translation itself.
+(`'cwvbutton'`, carrying `button` and `down`) and does the translation itself.
+
+## Where this belongs
+
+The mod source is written to drop straight into the ModKit source tree David
+supplied (`LostInFireflyForestDecomp/LIFF-modkit/mods/`):
+
+    LIFF-modkit/mods/ConsoleInput/
+        package.jsonc
+        init.js
+
+Then `python3 build.py --all-mods` inside `LIFF-modkit/` regenerates
+`dist/mods_bundled.js` with it included. The copy here is the same two files, so
+this repo stays buildable without the 22 MB ModKit tree.
 
 ## Rebuilding the bundle
 

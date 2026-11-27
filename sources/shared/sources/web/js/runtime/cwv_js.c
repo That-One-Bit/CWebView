@@ -5318,14 +5318,14 @@ static void js_dispatch_console_raw(CwvRenderer *r, int button, int down) {
     for (i = 0; i < r->js->listener_count; i++) {
         duk_context *ctx;
         if (r->js->listeners[i].node_index != -1) continue;
-        if (strcmp(r->js->listeners[i].type, "cwkbutton")) continue;
+        if (strcmp(r->js->listeners[i].type, "cwvbutton")) continue;
         ctx = r->js->ctx;
         duk_push_global_object(ctx);
         duk_get_prop_string(ctx, -1, "__vw_events");
         duk_get_prop_string(ctx, -1, r->js->listeners[i].fn_key);
         if (duk_is_function(ctx, -1)) {
             duk_push_object(ctx);
-            duk_push_string(ctx, "cwkbutton");
+            duk_push_string(ctx, "cwvbutton");
             duk_put_prop_string(ctx, -2, "type");
             duk_push_int(ctx, button);
             duk_put_prop_string(ctx, -2, "button");
@@ -5337,7 +5337,7 @@ static void js_dispatch_console_raw(CwvRenderer *r, int button, int down) {
             duk_put_prop_string(ctx, -2, "preventDefault");
             if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) {
                 char line[VW_CONSOLE_LINE];
-                snprintf(line, sizeof(line), "cwkbutton listener: %s",
+                snprintf(line, sizeof(line), "cwvbutton listener: %s",
                          duk_safe_to_string(ctx, -1));
                 js_console_add(r->js, "error", line);
             }

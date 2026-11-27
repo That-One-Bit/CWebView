@@ -9,14 +9,14 @@
  *   keyboard_check(65/68/87/83)  A/D/W/S      - move (same as arrows)
  *   mouse_check_button(1)        left click   - interact / pick up
  *
- * This mod listens to CWebView's raw console events ('cwkbutton') and feeds the
+ * This mod listens to CWebView's raw console events ('cwvbutton') and feeds the
  * game exactly those inputs, so the game itself is untouched and the mapping
  * lives here where it can be changed per game.
  *
  * WHY THE RAW EVENT
  * The engine's own pad-to-keyboard shim is opt-in and generic. A game with
  * irregular input needs its own mapping, so the engine always raises
- * 'cwkbutton' (button id + down flag) and the mod decides what the game sees.
+ * 'cwvbutton' (button id + down flag) and the mod decides what the game sees.
  */
 (function () {
   'use strict';
@@ -99,6 +99,6 @@
     fire(e.down ? 'keydown' : 'keyup', map.key, map.keyCode);
   }
 
-  window.addEventListener('cwkbutton', onButton);
+  window.addEventListener('cwvbutton', onButton);
   log('mapped: DPAD=move, A=interact, B=back, X=jump, START=confirm');
 }());

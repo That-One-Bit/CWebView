@@ -1,3 +1,24 @@
+## 2026-11-26 - LIFF boot test, script loader fixes
+
+First real boot of the mLIFF fixture, and the two engine bugs it exposed.
+
+- **Scripts over 256 KB can load (102).** `load_resource` used `load_file`,
+  whose `VW_MAX_HTML` cap is the HTML parser's contract; a 3.4 MB game bundle
+  therefore failed with "cannot load script" even though the file was present.
+  `.js/.mjs/.ts/.css/.json` now go through `load_text_file` (16 MB cap).
+- **Extension detection (102).** The walk-back to the extension stopped one
+  character late, so `Lost.js` compared as `"js"` against `".js"` and never
+  took the text path. Fixed; the 3.4 MB script now loads.
+- **`cwkbutton` renamed to `cwvbutton` (102)** for consistency with `cwv-args`
+  and `CwvInput`. It was a coined name, not a convention.
+- **`desktop_test/liff_boot_test.c`** boots the fixture headless, draws frames,
+  dispatches a console button and checks it reaches `window.onkeydown` as
+  keyCode 37. It is a diagnostic runner, deliberately not in `run_all_gates`
+  while the game still cannot boot.
+- **Next blocker, precisely:** `document.createElement` is undefined, which the
+  GameMaker runtime calls before anything else. That is the next feature.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-23 - LIFF console input mod, window.on<type> dispatch
 
 The LIFF fixture in `experimental/liff-port` is the real mLIFF build; the mod now
