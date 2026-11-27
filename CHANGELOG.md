@@ -1,3 +1,21 @@
+## 2026-11-26 - Handoff updated to build 103
+
+Documentation only; no engine changes.
+
+- `HANDOFF.md` rebaselined from `290894e` (2026-11-10) to `5ef8abe` (build 103).
+- New §4b records builds 98-103 as one thread: the GameMaker HTML5 goal, what
+  each build shipped, the LIFF fixture and its `ConsoleInput` mod, and how to
+  boot it headlessly with `desktop_test/build_liff_boot_test.sh`.
+- New Task 0/0b/0c in §8: stack traces on uncaught script errors first, then
+  the named blocker, then page modes (None/Browser/App/Cursor, which do not
+  exist yet), then Path2D behind `beta-enable-path2d`.
+- New §9b lists the open issues honestly: the unlocated `TypeError`, missing
+  page modes, dead `features.cursor`, synchronous text-only XHR, detached
+  createElement nodes sharing the 512-slot array, ASCII-only canvas text, and
+  the outstanding hardware validation.
+- The CWA/audio tasks stay in §8 as backlog, explicitly marked as not the
+  current user priority.
+
 ## 2026-11-26 - document.createElement and XMLHttpRequest
 
 Two more of the APIs the GameMaker runtime calls before it draws anything.

@@ -1,7 +1,8 @@
 # CWebView — Agent Handoff
 
-**Last updated:** 2026-11-10
-**Repository baseline:** `290894e` — `Add native CWA v2 audio format`
+**Last updated:** 2026-11-26
+**Repository baseline:** `5ef8abe` — `103: document.createElement with detached nodes, synchronous XMLHttpRequest, paint skips detached nodes`
+**Latest build:** 103 (33 desktop gates green)
 **Project:** CWebView (CWV)
 **Primary targets:** PS Vita, Wii U, Wii, Windows
 
@@ -116,6 +117,56 @@ Desktop gates use stubs. A passing gate demonstrates source/API compatibility ag
 ### Platform targets beyond the current four
 
 Android, Switch homebrew, Unix-like systems, and Linux are documented as possible future ports in `docs/PORT_ROADMAP.md`. They are not current implementation priorities unless the user changes direction. Do not let speculative ports delay the active audio/language/WebGL/video roadmap.
+
+---
+
+## 4b. Work completed since the last handoff (builds 98–103)
+
+The 2026-11-10 handoff predates a run of web-platform work driven by one goal:
+**run a real GameMaker HTML5 game (Lost in Firefly Forest, "mLIFF") without
+patching the game.** Treat this section as the current state of that thread.
+
+### 4b.1 What shipped, in order
+
+| Build | Content |
+|---|---|
+| 98 | `requestAnimationFrame` / `cancelAnimationFrame`, `performance.now()`, `devicePixelRatio` — the game-loop primitives a canvas game needs first. |
+| 99 | `addEventListener` accepts **any** event type (listener records store the type; `VW_MAX_LISTENERS` 128). `window`/`document` scope plus `dispatchEvent`, and `Event`/`KeyboardEvent`/`CustomEvent` constructors as globals. Universal console key table (`cwv_js_dispatch_console_key`) wired on Wii (WPAD + Classic) and Wii U (SDL GamePad). Pointer events raised from the shared backend on every port. `localStorage` with file persistence. |
+| 100 | The pad→keyboard shim became **opt-in** (`enable-key-shim` in `cwv-args`), because a generic shim only suits games with ordinary keyboard controls. `cwv_platform_storage_dir()` added; Vita points it at `ux0:data/CWebView/<TITLEID>` beside `settings.cfg` (`app0:` is read-only). `mods/console-input-bridge.js` + `mods/README.md`. |
+| 101 | `window.on<type>` property handlers now fire alongside `addEventListener` callbacks (GameMaker's HTML5 runtime uses `window.onkeydown`). Raw console event channel `cwvbutton` (`button` + `down`), always raised; keyboard translation stays behind the cwv-arg. `window.CwvInput.pointerX/pointerY`. The LIFF `ConsoleInput` mod. `tools/bundle_liff_mods.py`. |
+| 102 | Scripts over 256 KB can load: `load_resource` used `load_file`, whose `VW_MAX_HTML` cap is the HTML parser's contract, so a 3.4 MB bundle always failed. `.js/.mjs/.ts/.css/.json` now use `load_text_file` (16 MB). Extension detection walk-back fixed (it stopped one character late, so `Lost.js` compared as `js` vs `.js`). `cwkbutton` renamed `cwvbutton`. `desktop_test/liff_boot_test.c` added. |
+| 103 | `document.createElement(tag)` returns a real node flagged `detached` — in the node array (where a canvas backing store lives) but skipped by layout and paint, i.e. an offscreen surface. `canvas` gets Chrome's 300×150 defaults and a working `getContext("2d")`. Synchronous `XMLHttpRequest` subset (`open`/`send`/`abort`/`readyState`/`status`/`responseText`/`response`/`onload`/`onerror`/`onreadystatechange`; text only). |
+
+### 4b.2 The LIFF fixture and its mod
+
+`experimental/liff-port/` holds the real GameMaker HTML5 build plus the ModKit
+(`web/modkit.js`, `web/mods_bundled.js`). Mod packages are base64 zips of
+`package.jsonc` + `init.js` inside `window.__MODKIT_BUNDLED`.
+
+The game reads keys through `window.onkeydown`/`window.onkeyup` (codes 37–40
+arrows, 65/68/87/83 WASD) and interacts with `mouse_check_button(1)`.
+
+`experimental/liff-port/mods/console-input/` maps DPAD→arrows, A→click at the
+console cursor, B→Escape, X→Space, START→Enter. It listens for `cwvbutton` and
+dispatches `KeyboardEvent`s, so the game's files stay untouched. The mod is
+written to drop into David's ModKit source tree as
+`LIFF-modkit/mods/ConsoleInput/{package.jsonc,init.js}`, after which
+`python3 build.py --all-mods` bundles it. `tools/bundle_liff_mods.py` regenerates
+`web/mods_bundled.js` from `experimental/liff-port/mods/` while preserving
+pre-bundled entries (FireflyPet) and the sprite-layout blobs that follow the
+array — anchor on the array's closing **line**, not `];`.
+
+### 4b.3 How to test the fixture headlessly
+
+`desktop_test/build_liff_boot_test.sh` compiles `liff_boot_test.c`, which loads
+`experimental/liff-port/web/index.html` with the real backend, draws frames,
+installs a `window.onkeydown` probe, dispatches console LEFT and checks for
+keyCode 37 in the JS console. It is a **diagnostic runner**, deliberately not in
+`run_all_gates` while the game cannot boot. It prints the JS console either way,
+which is how each new blocker was found.
+
+Run it after every engine change that touches JS, resources, or input: it is the
+fastest signal on whether the game moved forward.
 
 ---
 
@@ -271,6 +322,45 @@ Video should follow WebGL in the current roadmap unless the user reprioritizes. 
 
 The next agent should work in this order unless new user instructions supersede it.
 
+### Task 0 — Keep pushing mLIFF to boot (current active thread)
+
+The game loads and executes its scripts now. It stops at
+`TypeError: unexpected type` inside `Lost.js`, with **no file or line**. That is
+a tooling gap, not a game bug:
+
+1. **Add a duktape stack trace on uncaught script errors.** `js_run_source` and
+   the `pcall` sites currently log `duk_safe_to_string`, which is the message
+   only. Push `duk_push_error_object`-style `stack` (or
+   `duk_get_prop_string(-1, "stack")`) into the console line so every failure
+   names file, line and column. Do this first: it converts every later blocker
+   from guesswork into a location.
+2. Re-run `build_liff_boot_test.sh` and fix the blocker it names. Expect, in
+   rough order: `Image`/`onload` semantics, `Audio` element methods, WebGL
+   context creation returning null cleanly so the game takes its Canvas 2D
+   fallback, and `performance`/timer edge cases.
+3. Keep the mod as the input path. Do not re-enable a global keyboard shim for
+   this game.
+
+### Task 0b — Page modes (None / Browser / App / Cursor)
+
+David's term "cwv-mode" means the **page mode**, and the engine has no such
+concept: a full search of `sources/`, the manifest parsers and the docs finds
+nothing, and `features.cursor` is written into generated metadata by `build.sh`
+but never read back, so that toggle is dead config.
+
+Design it as a per-page, load-time decision that answers: does the engine draw a
+cursor, does it hand the pointer to the page, is browser chrome (address/history
+affordances) shown, and does the page get the full viewport. LIFF wants **App**
+with the cursor visible, because its interaction *is* a click at the cursor
+position.
+
+### Task 0c — Path2D behind `beta-enable-path2d`
+
+Standing user rule: large new JS/canvas surfaces ship behind a cwv-arg beta key.
+Follow the `beta-enable-canvas` pattern exactly (token parse in `cwv_args.h`,
+accessor in `cwv_backend.c`, gate at the API entry point, diagnostic when off).
+Then `OffscreenCanvas`/`ImageBitmap` on the same footing.
+
 ### Task A — Verify CWA build integration end-to-end
 
 - Trace all four build scripts and `tools/optimize_web.sh` / related staging helpers.
@@ -355,6 +445,35 @@ For native builds, use the developer's installed VitaSDK, devkitPro/wut, devkitP
 
 ---
 
+## 9b. Open issues and known gaps (as of build 103)
+
+- **LIFF stops at `TypeError: unexpected type`** in `Lost.js` with no location.
+  Fix the error reporting first (Task 0.1); do not guess at the cause.
+- **No page modes exist.** See Task 0b. `features.cursor` is generated but never
+  read, so "cursor off" does nothing today.
+- **`XMLHttpRequest` is synchronous.** `send()` blocks and fires `onload` before
+  returning; `responseType` is text only, so binary XHR (texture pages) is not
+  supported yet. This is a real limitation, documented in `cwv_js.c`, not a
+  shortcut to hide.
+- **`document.createElement` nodes are `detached`.** They occupy node-array
+  slots (512 max, shared with page layout) and are skipped by layout and paint.
+  There is no `appendChild` into the live tree yet, no removal, and no reclamation
+  of slots — a page that creates and discards many elements will exhaust the
+  array. Revisit if a target app does that.
+- **Canvas text is ASCII-oriented.** Do not read the canvas work as Unicode text
+  support (see §7).
+- **The keyboard shim is opt-in** (`enable-key-shim`). Pages that relied on the
+  build-99 behaviour before 100 must add the flag, or a mod.
+- **`cwvbutton` naming.** It was briefly `cwkbutton` in build 101 only; anything
+  written against 101 needs the new name. Nothing shipped publicly used it.
+- **Vita localStorage** writes to `ux0:data/CWebView/<TITLEID>`; on any platform
+  where that write fails the store degrades to session-only rather than throwing.
+  Worth a hardware check.
+- **Hardware validation is still outstanding** for everything in this section:
+  all of it was verified through desktop gates and the headless boot harness.
+
+---
+
 ## 10. Important troubleshooting notes
 
 - **Already-packed CWA:** if an asset is already CWA, validate/copy it. Do not pass its bytes to a source-format packer as if they were WAV/MP3/etc. The earlier Windows playback confusion came from this mistake, not a device-startup race.
@@ -376,5 +495,10 @@ For native builds, use the developer's installed VitaSDK, devkitPro/wut, devkitP
 5. `docs/PORT_ROADMAP.md` — possible future platform ports.
 6. `BUILD_NOTES.md` and the relevant platform README — toolchain and packaging behavior.
 7. `CHANGELOG.md` — reverse-chronological implementation history.
+8. `experimental/liff-port/STATUS.md` and `experimental/liff-port/mods/README.md`
+   — the mLIFF fixture and its input mod.
+9. `desktop_test/liff_boot_test.c` — how the fixture is booted headlessly.
 
-**Baseline reminder:** start from the checked-out repository state, not assumptions from an earlier chat. Inspect Git status and the relevant source/tests before editing. The most important immediate goal is to finish integrating and validating the CWA pipeline, then implement the missing Wii output path and a bounded streaming architecture.
+**Baseline reminder:** start from the checked-out repository state, not assumptions from an earlier chat. Inspect Git status and the relevant source/tests before editing.
+
+**Priority reminder:** the CWA/audio work in §8 Tasks A–D is still valid backlog, but it is not what the user is driving right now. The active thread is Task 0: get mLIFF booting, with input supplied by a mod rather than by engine shims.
