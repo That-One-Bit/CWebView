@@ -1,3 +1,23 @@
+## 2026-11-26 - document.createElement and XMLHttpRequest
+
+Two more of the APIs the GameMaker runtime calls before it draws anything.
+
+- **`document.createElement(tag)` (103).** Returns a real node flagged
+  `detached`: it lives in the node array (that is where a canvas backing store
+  lives) but layout and paint skip it, so it behaves like an offscreen surface.
+  `canvas` gets Chrome's 300x150 defaults and a working `getContext("2d")`;
+  every tag gets style/setAttribute/appendChild/onclick through the existing
+  element wrapper. The paint loop skips `detached` nodes.
+- **`XMLHttpRequest` (103).** Synchronous subset, matching the engine's existing
+  `fetch()`: `open`, `send`, `abort`, `readyState`, `status`, `statusText`,
+  `responseText`, `response`, `onload`/`onerror`/`onreadystatechange`. It does
+  NOT reorder work like a browser's async XHR, and `responseType` is text only.
+- **Boot progress.** The fixture now gets past `createElement` and
+  `XMLHttpRequest` and stops at `TypeError: unexpected type` inside Lost.js.
+  That error carries no location, so the next step is a duktape stack trace on
+  uncaught script errors rather than another API.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-26 - LIFF boot test, script loader fixes
 
 First real boot of the mLIFF fixture, and the two engine bugs it exposed.

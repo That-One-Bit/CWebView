@@ -3319,8 +3319,10 @@ static int backend_draw(CwvBackend *backend) {
         }
         order[j + 1] = key;
     }
-    for (int i = 0; i < order_count; i++)
+    for (int i = 0; i < order_count; i++) {
+        if (r->nodes[order[i]].detached) continue;   /* (103) createElement */
         draw_node(r, &r->nodes[order[i]]);
+    }
 
     /* Chrome (focus ring, popups, scrollbars) never clips to a region. */
     if (r->clip_active) {

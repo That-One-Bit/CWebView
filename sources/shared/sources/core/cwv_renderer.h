@@ -210,6 +210,9 @@ typedef struct {
     /* Opt-in Canvas 2D backing store. Pixel storage is RGBA, top row first.
        The texture is rebuilt only after drawing commands mark it dirty. */
     int is_canvas;
+    /* (103) created by document.createElement(): lives in the node array so it
+     * can own a canvas backing store, but is not part of the page layout. */
+    int detached;
     int canvas_width, canvas_height, canvas_dirty;
     unsigned char *canvas_pixels;
     unsigned char *canvas_clip_mask; /* borrowed from the rooted Duktape context buffer */

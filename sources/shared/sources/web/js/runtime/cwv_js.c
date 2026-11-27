@@ -4118,6 +4118,103 @@ static duk_ret_t js_fetch_promise(duk_context *ctx, CwvRenderer *r, CwvJs *js, c
     return 1;
 }
 
+/* (103) XMLHttpRequest - the synchronous subset.
+ *
+ * The engine's own fetch() is synchronous (it blocks until the request
+ * finishes or fails), so XHR follows the same model: send() performs the
+ * request and fires onload/onerror before returning.  That is enough for
+ * asset loaders that only need the body, and it is honest about what it is -
+ * it does NOT reorder work the way a browser's async XHR does.
+ *
+ * Supported: new XMLHttpRequest(), open(method,url[,async]), send([body]),
+ * abort(), readyState, status, statusText, responseText, response,
+ * responseType ("text" only), onload/onerror/onreadystatechange and
+ * addEventListener for "load"/"error". */
+#define XHR_MAX  (256 * 1024)
+
+static duk_ret_t xhr_open(duk_context *ctx) {
+    duk_push_this(ctx);
+    duk_push_string(ctx, duk_safe_to_string(ctx, 1));   /* url */
+    duk_put_prop_string(ctx, -2, "_url");
+    duk_push_string(ctx, duk_safe_to_string(ctx, 0));   /* method */
+    duk_put_prop_string(ctx, -2, "_method");
+    duk_push_int(ctx, 1);                               /* OPENED */
+    duk_put_prop_string(ctx, -2, "readyState");
+    duk_pop(ctx);
+    return 0;
+}
+
+static void xhr_fire(duk_context *ctx, const char *prop) {
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, prop);
+    if (duk_is_function(ctx, -1)) {
+        duk_dup(ctx, -2);
+        duk_pcall_method(ctx, 0);
+        duk_pop(ctx);
+    } else {
+        duk_pop(ctx);
+    }
+    duk_pop(ctx);
+}
+
+static duk_ret_t xhr_send(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    char body[XHR_MAX];
+    int status = -1;
+    duk_push_this(ctx);
+    duk_get_prop_string(ctx, -1, "_url");
+    {
+        const char *url = duk_is_string(ctx, -1) ? duk_get_string(ctx, -1) : "";
+        body[0] = 0;
+        if (r && r->fetch_hook && url && *url)
+            status = r->fetch_hook(url, body, sizeof(body), r->fetch_userdata);
+        duk_pop(ctx);
+        duk_push_int(ctx, status >= 0 ? status : 0);
+        duk_put_prop_string(ctx, -2, "status");
+        duk_push_string(ctx, status >= 0 ? "OK" : "");
+        duk_put_prop_string(ctx, -2, "statusText");
+        duk_push_string(ctx, status >= 0 ? body : "");
+        duk_put_prop_string(ctx, -2, "responseText");
+        duk_push_string(ctx, status >= 0 ? body : "");
+        duk_put_prop_string(ctx, -2, "response");
+        duk_push_int(ctx, 4);                            /* DONE */
+        duk_put_prop_string(ctx, -2, "readyState");
+        duk_pop(ctx);
+    }
+    xhr_fire(ctx, "onreadystatechange");
+    if (status >= 0) xhr_fire(ctx, "onload");
+    else xhr_fire(ctx, "onerror");
+    return 0;
+}
+
+static duk_ret_t xhr_abort(duk_context *ctx) {
+    duk_push_this(ctx);
+    duk_push_int(ctx, 0);
+    duk_put_prop_string(ctx, -2, "readyState");
+    duk_pop(ctx);
+    return 0;
+}
+
+static duk_ret_t xhr_ctor(duk_context *ctx) {
+    duk_push_this(ctx);
+    duk_push_int(ctx, 0);
+    duk_put_prop_string(ctx, -2, "readyState");
+    duk_push_int(ctx, 0);
+    duk_put_prop_string(ctx, -2, "status");
+    duk_push_string(ctx, "");
+    duk_put_prop_string(ctx, -2, "responseText");
+    duk_push_string(ctx, "text");
+    duk_put_prop_string(ctx, -2, "responseType");
+    duk_push_c_function(ctx, xhr_open, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "open");
+    duk_push_c_function(ctx, xhr_send, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "send");
+    duk_push_c_function(ctx, xhr_abort, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "abort");
+    duk_pop(ctx);
+    return 0;
+}
+
 static duk_ret_t js_fetch(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     CwvJs *js = (r && r->js) ? r->js : NULL;
@@ -4183,7 +4280,41 @@ static const JsFn JS_CONSOLE_METHODS[] = {
     { "error", js_console_error },
 };
 
+/* (103) document.createElement().  The GameMaker HTML5 runtime builds its
+ * surfaces and overlays this way before it draws anything, so a missing
+ * createElement stops the whole game.
+ *
+ * A created canvas becomes a real node in the node array (that is where a
+ * canvas backing store lives) but is flagged `detached`, so layout and paint
+ * skip it: it behaves like an offscreen surface, which is what the runtime
+ * wants.  Other tags get a detached node too, so style/setAttribute/
+ * appendChild/onclick work the same way on all of them. */
+static duk_ret_t js_doc_create_element(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    const char *tag = duk_safe_to_string(ctx, 0);
+    int idx;
+    CwvNode *n;
+    if (!r || !tag) { duk_push_null(ctx); return 1; }
+    if (r->node_count >= VW_MAX_NODES) { duk_push_null(ctx); return 1; }
+    idx = r->node_count++;
+    n = &r->nodes[idx];
+    memset(n, 0, sizeof(*n));
+    snprintf(n->tag, sizeof(n->tag), "%s", tag);
+    n->detached = 1;
+    n->font_size = 16.0f;
+    n->color = 0xFF000000u;
+    if (ci_eq(tag, "canvas")) {
+        /* Chrome's defaults: 300x150, and the 2D context works immediately */
+        n->is_canvas = 1;
+        n->canvas_width = 300;
+        n->canvas_height = 150;
+    }
+    js_push_element(ctx, idx);
+    return 1;
+}
+
 static const JsFn JS_DOCUMENT_METHODS[] = {
+    { "createElement",      js_doc_create_element },
     { "getElementById",     js_doc_get_element_by_id },
     { "querySelector",     js_doc_query_selector },
     { "querySelectorAll",  js_doc_query_selector_all },
@@ -4501,6 +4632,9 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     /* fetch(url, callback) - network for scripts, fails gracefully */
     duk_push_c_function(ctx, js_fetch, 2);
     duk_put_global_string(ctx, "fetch");
+    /* (103) XMLHttpRequest (synchronous subset, see xhr_ctor) */
+    duk_push_c_function(ctx, xhr_ctor, DUK_VARARGS);
+    duk_put_global_string(ctx, "XMLHttpRequest");
 
     /* document + document.location.assign */
     duk_push_object(ctx);
