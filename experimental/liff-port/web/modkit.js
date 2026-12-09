@@ -5326,6 +5326,79 @@ function runMod(manifest, files) {
     }
     var disabled = getDisabled();
     var bundles = window.__MODKIT_BUNDLED || [];
+    /* (112) Mods can live as ordinary files in the game directory:
+     * mods/index.json lists the folders, and each folder holds its own
+     * package.jsonc plus the files the manifest names.  Real files mean a mod
+     * can be edited in place without re-bundling it into a base64 zip, and
+     * the bundled list below stays as the fallback for packed games. */
+    function readLocalText(path) {
+      try {
+        var xhr = new XMLHttpRequest();
+        xhr.open('GET', path, false);          /* sync: bootstrap is sync */
+        xhr.send();
+        return xhr.status >= 200 && xhr.status < 300 ? xhr.responseText : null;
+      } catch (e) {
+        return null;
+      }
+    }
+    /* decodeText() reads byte arrays, and there is no TextDecoder on this
+     * engine, so a string would decode to garbage.  Encode to UTF-8 first. */
+    function utf8Bytes(str) {
+      var out = [];
+      for (var i = 0; i < str.length; i++) {
+        var c = str.charCodeAt(i);
+        if (c < 0x80) { out.push(c); }
+        else if (c < 0x800) { out.push(0xC0 | (c >> 6), 0x80 | (c & 63)); }
+        else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < str.length) {
+          var c2 = str.charCodeAt(i + 1);
+          if (c2 >= 0xDC00 && c2 <= 0xDFFF) {
+            var cp = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
+            out.push(0xF0 | (cp >> 18), 0x80 | ((cp >> 12) & 63),
+                     0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+            i++;
+          } else { out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+        } else { out.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63)); }
+      }
+      return out;
+    }
+    function loadDirMods() {
+      var found = [];
+      var index = readLocalText('mods/index.json');
+      if (!index) return found;
+      var list;
+      try { list = JSON.parse(index).mods || []; }
+      catch (e) { log('[modkit] mods/index.json is not valid JSON: ' + e.message); return found; }
+      for (var m = 0; m < list.length; m++) {
+        var folder = 'mods/' + list[m];
+        var manifestText = readLocalText(folder + '/package.jsonc');
+        if (!manifestText) {
+          log('[modkit] ' + folder + '/package.jsonc is missing');
+          continue;
+        }
+        try {
+          var manifest = decodeManifestText(utf8Bytes(manifestText));
+          if (!manifest.name) throw new Error('manifest without a name');
+          var files = { 'package.jsonc': utf8Bytes(manifestText) };
+          var main = manifest.main || 'init.js';
+          var mainText = readLocalText(folder + '/' + main);
+          if (!mainText) throw new Error('missing entry ' + main);
+          files[main] = utf8Bytes(mainText);
+          var scripts = manifest.scripts || [];
+          for (var si = 0; si < scripts.length; si++) {
+            var sn = scripts[si];
+            var snText = readLocalText(folder + '/' + sn);
+            if (snText) files[sn] = utf8Bytes(snText);
+          }
+          manifest.__files = files;
+          manifest.__dir = folder;
+          found.push(manifest);
+          log('[modkit] loaded ' + manifest.name + ' from ' + folder);
+        } catch (e) {
+          log('[modkit] cannot read ' + folder + ': ' + e.message);
+        }
+      }
+      return found;
+    }
     for (var i = 0; i < bundles.length; i++) {
       try {
         var modBytes = base64ToBytes(bundles[i].b64);
@@ -5339,6 +5412,9 @@ function runMod(manifest, files) {
         log('[modkit] cannot read bundled mod ' + (bundles[i] && bundles[i].name) + ': ' + e.message);
       }
     }
+    /* Disk mods load after the bundled ones so a packed game keeps its
+     * historical mod order; the folder copy is the editable one. */
+    allMods = allMods.concat(loadDirMods());
     captureStockCounts();
 
     var resolved = resolveModOrder(allMods, disabled);

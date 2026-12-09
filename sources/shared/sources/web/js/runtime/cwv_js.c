@@ -4713,6 +4713,11 @@ static duk_ret_t xhr_open(duk_context *ctx) {
     duk_push_this(ctx);
     duk_push_string(ctx, duk_safe_to_string(ctx, 1));   /* url */
     duk_put_prop_string(ctx, -2, "_url");
+    /* (112) open(method, url, async).  async=false is a synchronous request:
+     * send() completes before it returns, which is what a loader reading its
+     * own local files needs.  Omitted means async, like a browser. */
+    duk_push_boolean(ctx, !(duk_get_top(ctx) > 2 && !duk_to_boolean(ctx, 2)));
+    duk_put_prop_string(ctx, -2, "_async");
     duk_push_string(ctx, duk_safe_to_string(ctx, 0));   /* method */
     duk_put_prop_string(ctx, -2, "_method");
     duk_push_int(ctx, 1);                               /* OPENED */
@@ -4734,40 +4739,100 @@ static void xhr_fire(duk_context *ctx, const char *prop) {
     duk_pop(ctx);
 }
 
-static duk_ret_t xhr_send(duk_context *ctx) {
-    CwvRenderer *r = js_get_renderer(ctx);
-    char body[XHR_MAX];
+/* (112) XHR completion.
+ *
+ * A browser's send() returns immediately and the response arrives on a later
+ * task, so `xhr.send(); xhr.onload = fn;` works.  Firing inside send() broke
+ * that ordering: the handler was attached to a request that had already
+ * finished, and GameMaker's asset loader never saw a single completion.
+ *
+ * Local resources are read through the same path <script src> and <img> use,
+ * so a file:/// page can fetch its own files; anything else goes to the
+ * console network seam. */
+static void xhr_complete(CwvRenderer *r, int obj_idx) {
+    duk_context *ctx = r->js->ctx;
+    char resolved[1200];
+    const char *url;
     int status = -1;
-    duk_push_this(ctx);
+
+    duk_dup(ctx, obj_idx);
     duk_get_prop_string(ctx, -1, "_url");
+    url = duk_is_string(ctx, -1) ? duk_get_string(ctx, -1) : "";
+    resolve_url(r->base_url, url, resolved, sizeof(resolved));
+    duk_pop(ctx);                                  /* [obj] */
+
     {
-        const char *url = duk_is_string(ctx, -1) ? duk_get_string(ctx, -1) : "";
-        body[0] = 0;
-        if (r && r->fetch_hook && url && *url)
-            status = r->fetch_hook(url, body, sizeof(body), r->fetch_userdata);
-        duk_pop(ctx);
-        duk_push_int(ctx, status >= 0 ? status : 0);
-        duk_put_prop_string(ctx, -2, "status");
-        duk_push_string(ctx, status >= 0 ? "OK" : "");
-        duk_put_prop_string(ctx, -2, "statusText");
-        duk_push_string(ctx, status >= 0 ? body : "");
-        duk_put_prop_string(ctx, -2, "responseText");
-        duk_push_string(ctx, status >= 0 ? body : "");
-        duk_put_prop_string(ctx, -2, "response");
-        duk_push_int(ctx, 4);                            /* DONE */
-        duk_put_prop_string(ctx, -2, "readyState");
-        duk_pop(ctx);
-        if (r && r->js) {   /* (108) XHR traffic is otherwise invisible */
-            char note[VW_CONSOLE_LINE];
-            snprintf(note, sizeof(note), "xhr %s -> %d (%.160s)",
-                     duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "?", status,
-                     duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "");
-            js_console_add(r->js, "hint", note);
+        unsigned char *data = NULL;
+        size_t size = 0;
+        if (load_resource(r, resolved, &data, &size) == 0 && data) {
+            status = 200;
+            duk_push_int(ctx, status);
+            duk_put_prop_string(ctx, -2, "status");
+            duk_push_string(ctx, "OK");
+            duk_put_prop_string(ctx, -2, "statusText");
+            duk_push_lstring(ctx, (const char *)data, (duk_size_t)size);
+            duk_put_prop_string(ctx, -2, "responseText");
+            duk_push_lstring(ctx, (const char *)data, (duk_size_t)size);
+            duk_put_prop_string(ctx, -2, "response");
+            free(data);
+        } else if (r->fetch_hook && url && *url) {
+            char *body = (char *)malloc(XHR_MAX);
+            if (body) {
+                body[0] = 0;
+                status = r->fetch_hook(resolved, body, XHR_MAX, r->fetch_userdata);
+                duk_push_int(ctx, status >= 0 ? status : 0);
+                duk_put_prop_string(ctx, -2, "status");
+                duk_push_string(ctx, status >= 0 ? "OK" : "");
+                duk_put_prop_string(ctx, -2, "statusText");
+                duk_push_string(ctx, status >= 0 ? body : "");
+                duk_put_prop_string(ctx, -2, "responseText");
+                duk_push_string(ctx, status >= 0 ? body : "");
+                duk_put_prop_string(ctx, -2, "response");
+                free(body);
+            }
+        } else {
+            duk_push_int(ctx, 0);
+            duk_put_prop_string(ctx, -2, "status");
+            duk_push_string(ctx, "");
+            duk_put_prop_string(ctx, -2, "statusText");
+            duk_push_string(ctx, "");
+            duk_put_prop_string(ctx, -2, "responseText");
+            duk_push_string(ctx, "");
+            duk_put_prop_string(ctx, -2, "response");
         }
     }
-    xhr_fire(ctx, "onreadystatechange");
-    if (status >= 0) xhr_fire(ctx, "onload");
-    else xhr_fire(ctx, "onerror");
+    duk_push_int(ctx, 4);
+    duk_put_prop_string(ctx, -2, "readyState");
+
+    if (r->js) {
+        char note[VW_CONSOLE_LINE];
+        snprintf(note, sizeof(note), "xhr %d %.180s", status, resolved);
+        js_console_add(r->js, "hint", note);
+    }
+    duk_pop(ctx);                                  /* [] */
+
+    js_call_handler(r, obj_idx, "onreadystatechange");
+    js_call_handler(r, obj_idx, status >= 0 ? "onload" : "onerror");
+}
+
+static duk_ret_t xhr_send(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    duk_push_this(ctx);                            /* [this] */
+    duk_get_prop_string(ctx, -1, "_async");
+    if (r && r->js && !duk_to_boolean(ctx, -1)) {
+        duk_pop(ctx);                              /* [this] */
+        xhr_complete(r, duk_get_top_index(ctx));
+        duk_pop(ctx);
+        return 0;
+    }
+    duk_pop(ctx);
+    duk_get_global_string(ctx, "__vw_xhr_queue");  /* [this, q] */
+    if (duk_is_array(ctx, -1)) {
+        duk_dup(ctx, -2);
+        duk_put_prop_index(ctx, -2, (duk_uarridx_t)duk_get_length(ctx, -2));
+    }
+    duk_pop(ctx);
+    duk_pop(ctx);
     return 0;
 }
 
@@ -5470,6 +5535,8 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_global_string(ctx, "__vw_events");
     duk_push_array(ctx);                       /* (110) element wrapper cache */
     duk_put_global_string(ctx, "__vw_elems");
+    duk_push_array(ctx);                       /* (112) pending XHR queue */
+    duk_put_global_string(ctx, "__vw_xhr_queue");
     duk_push_object(ctx);                 /* (97) requestAnimationFrame store */
     duk_put_global_string(ctx, "__vw_raf");
 
@@ -6092,6 +6159,26 @@ void js_tick(CwvRenderer *r) {
         else
             r->js->timers[slot].active = 0;
     }
+    /* (112) XHR requests sent this frame complete now. */
+    duk_get_global_string(r->js->ctx, "__vw_xhr_queue");
+    if (duk_is_array(r->js->ctx, -1)) {
+        int n = (int)duk_get_length(r->js->ctx, -1), i;
+        duk_push_array(r->js->ctx);
+        duk_dup(r->js->ctx, -1);
+        duk_put_global_string(r->js->ctx, "__vw_xhr_queue");   /* fresh */
+        for (i = 0; i < n; i++) {
+            duk_get_prop_index(r->js->ctx, -2, (duk_uarridx_t)i);
+            if (duk_is_object(r->js->ctx, -1)) {
+                int idx = duk_get_top_index(r->js->ctx);
+                xhr_complete(r, idx);
+            }
+            duk_pop(r->js->ctx);
+        }
+        duk_pop_2(r->js->ctx);
+    } else {
+        duk_pop(r->js->ctx);
+    }
+
     /* (109) Image load events queued by img.src this frame. */
     while (r->js->img_pending_count > 0) {
         int idx_slot = --r->js->img_pending_count;

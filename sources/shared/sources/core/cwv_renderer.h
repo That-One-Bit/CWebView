@@ -656,6 +656,9 @@ void *font_for(CwvRenderer *r, const char *family);
 int cwv_canvas_enabled(void); /* package cwv-args opt-in */
 int cwv_key_shim_enabled(void); /* (100) package cwv-args opt-in */
 int  js_is_active(const CwvRenderer *r);            /* JS engine exists? */
+int  js_pending_raf(const CwvRenderer *r);       /* (108) rAF callbacks due */
+int  js_pending_timers(const CwvRenderer *r);    /* (108) timers outstanding */
+unsigned long js_canvas_op_count(void);          /* (110) canvas draw calls */
 void js_harvest_and_run(CwvRenderer *r);            /* after parse_html() */
 void js_tick(CwvRenderer *r);                        /* timers, once/frame */
 int  js_eval(CwvRenderer *r, const char *javascript);/* run source now */

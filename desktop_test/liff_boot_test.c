@@ -98,6 +98,13 @@ int main(void) {
     js_console_dump(r, console, sizeof(console));
     mod_loaded = strstr(console, "MODKITPROBE:object:") != NULL;
 
+    js_eval(r,
+        "var __x = new XMLHttpRequest();"
+        "__x.open('GET', 'mods/index.json', false);"
+        "__x.send();"
+        "console.log('XHRPROBE status=' + __x.status +"
+        " ' len=' + (__x.responseText || '').length +"
+        " ' head=' + JSON.stringify((__x.responseText || '').slice(0, 40)));");
     js_eval(r, "console.log('PROBE body=' + (typeof document.body) +"
                " ' style=' + (typeof document.body === 'object' && document.body ? typeof document.body.style : 'n/a') +"
                " ' nodes=' + (document.getElementsByTagName ? document.getElementsByTagName('body').length : 'noTagApi'));");
