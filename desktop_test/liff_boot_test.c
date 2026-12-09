@@ -20,6 +20,7 @@
 void stub_set_log(FILE *f);   /* desktop_test/stub_impl.c */
 
 static double g_load_ms = 0.0, g_frame_ms = 0.0, g_upd_ms = 0.0, g_draw_ms = 0.0;
+static double g_upd2_ms = 0.0, g_draw2_ms = 0.0;
 static int g_updates = 0, g_draws = 0;
 
 int cwv_js_dispatch_console_key(CwvRenderer *r, int button, int down); /* cwv_js.c */
@@ -59,7 +60,11 @@ int main(void) {
         struct timespec t0, t1;
         int u = 0, d = 0;
         clock_gettime(CLOCK_MONOTONIC, &t0);
-        for (frames = 0; frames < 600; frames++) {
+        /* Pace the loop like a real 60 Hz frame: the game's animation and its
+         * loader advance on wall-clock time, so running 600 frames in 0.2 s
+         * gave it about a dozen animation callbacks.  Sleeping is excluded
+         * from the per-frame work numbers. */
+        for (frames = 0; frames < 240; frames++) {
             struct timespec a, b, c;
             clock_gettime(CLOCK_MONOTONIC, &a);
             if (ops->update && ops->update(&backend) == 0) u++;
@@ -68,12 +73,19 @@ int main(void) {
             clock_gettime(CLOCK_MONOTONIC, &c);
             g_upd_ms += (b.tv_sec - a.tv_sec) * 1000.0 + (b.tv_nsec - a.tv_nsec) / 1e6;
             g_draw_ms += (c.tv_sec - b.tv_sec) * 1000.0 + (c.tv_nsec - b.tv_nsec) / 1e6;
+            {
+                struct timespec nap;
+                nap.tv_sec = 0;
+                nap.tv_nsec = 16666667L - ((c.tv_sec - a.tv_sec) * 1000000000L +
+                                           (c.tv_nsec - a.tv_nsec));
+                if (nap.tv_nsec > 0) nanosleep(&nap, NULL);
+            }
         }
         clock_gettime(CLOCK_MONOTONIC, &t1);
         g_frame_ms = ((t1.tv_sec - t0.tv_sec) * 1000.0 +
-                      (t1.tv_nsec - t0.tv_nsec) / 1e6) / 600.0;
-        g_upd_ms /= 600.0;
-        g_draw_ms /= 600.0;
+                      (t1.tv_nsec - t0.tv_nsec) / 1e6) / 240.0;
+        g_upd_ms /= 240.0;
+        g_draw_ms /= 240.0;
         g_updates = u;
         g_draws = d;
     }
@@ -98,18 +110,101 @@ int main(void) {
         "  console.log('LIFFPROBE:' + window.__liffProbe);"
         "};");
     cwv_js_dispatch_console_key(r, 3 /* CWV_CKEY_LEFT */, 1);
-    for (frames = 0; frames < 2; frames++) ops->draw(&backend);
+    /* Keep playing after the press: a title screen needs frames to react. */
+    {
+        struct timespec a, b, c;
+        for (frames = 0; frames < 120; frames++) {
+            clock_gettime(CLOCK_MONOTONIC, &a);
+            if (ops->update) ops->update(&backend);
+            clock_gettime(CLOCK_MONOTONIC, &b);
+            ops->draw(&backend);
+            clock_gettime(CLOCK_MONOTONIC, &c);
+            g_upd2_ms += (b.tv_sec - a.tv_sec) * 1000.0 + (b.tv_nsec - a.tv_nsec) / 1e6;
+            g_draw2_ms += (c.tv_sec - b.tv_sec) * 1000.0 + (c.tv_nsec - b.tv_nsec) / 1e6;
+            {
+                struct timespec nap;
+                nap.tv_sec = 0;
+                nap.tv_nsec = 16666667L - ((c.tv_sec - a.tv_sec) * 1000000000L +
+                                           (c.tv_nsec - a.tv_nsec));
+                if (nap.tv_nsec > 0) nanosleep(&nap, NULL);
+            }
+        }
+        g_upd2_ms /= 120.0;
+        g_draw2_ms /= 120.0;
+    }
 
     console[0] = 0;
     js_console_dump(r, console, sizeof(console));
     got_key = strstr(console, "LIFFPROBE:37") != NULL;
 
+    /* Is the game's animation loop actually running, and is it drawing? */
+    {
+        unsigned long long h1 = 0, h2 = 0;
+        int i, f;
+        /* GameMaker schedules frames through window.requestAnimFrame, its own
+         * polyfill, not through requestAnimationFrame - wrap both. */
+        js_eval(r, "window.__rafCount = 0;"
+                   "var wrap = function (name) {"
+                   "  var orig = window[name];"
+                   "  if (typeof orig !== 'function') return;"
+                   "  window[name] = function (cb) { window.__rafCount++; return orig(cb); };"
+                   "};"
+                   "wrap('requestAnimationFrame'); wrap('requestAnimFrame');"
+                   "console.log('RAF type: ' + typeof window.requestAnimFrame);");
+        for (i = 0; i < r->node_count; i++) {
+            CwvNode *n = &r->nodes[i];
+            if (n->is_canvas && !n->detached && n->canvas_pixels) {
+                int px = n->canvas_width * n->canvas_height, k;
+                for (k = 0; k < px * 4; k += 7) h1 = h1 * 131 + n->canvas_pixels[k];
+                break;
+            }
+        }
+        for (f = 0; f < 60; f++) {
+            struct timespec a2, c2;
+            clock_gettime(CLOCK_MONOTONIC, &a2);
+            if (ops->update) ops->update(&backend);
+            ops->draw(&backend);
+            clock_gettime(CLOCK_MONOTONIC, &c2);
+            {
+                struct timespec nap;
+                nap.tv_sec = 0;
+                nap.tv_nsec = 16666667L - ((c2.tv_sec - a2.tv_sec) * 1000000000L +
+                                           (c2.tv_nsec - a2.tv_nsec));
+                if (nap.tv_nsec > 0) nanosleep(&nap, NULL);
+            }
+        }
+        for (i = 0; i < r->node_count; i++) {
+            CwvNode *n = &r->nodes[i];
+            if (n->is_canvas && !n->detached && n->canvas_pixels) {
+                int px = n->canvas_width * n->canvas_height, k;
+                for (k = 0; k < px * 4; k += 7) h2 = h2 * 131 + n->canvas_pixels[k];
+                break;
+            }
+        }
+        js_eval(r, "console.log('LOOPPROBE raf=' + window.__rafCount);");
+        console[0] = 0;
+        js_console_dump(r, console, sizeof(console));
+        {
+            const char *p2 = strstr(console, "LOOPPROBE raf=");
+            printf("animation loop   : %s frame requests in 60 paced frames\n",
+                   p2 ? p2 + 15 : "?");
+        }
+        printf("canvas changes   : %s\n", h1 == h2 ? "NO (nothing drawn)" : "yes");
+    {
+        int raf_pending = 0, timers_pending = 0;
+        raf_pending = js_pending_raf(r);
+        timers_pending = js_pending_timers(r);
+        printf("pending work     : %d rAF, %d timers\n", raf_pending, timers_pending);
+    }
+    }
     printf("--- boot report ---\n");
     printf("page load        : %.1f ms (parse + 3.4 MB script + asset decode)\n", g_load_ms);
     printf("frame (upd+draw) : %.2f ms  (%.0f fps equivalent)\n",
            g_frame_ms, g_frame_ms > 0.0 ? 1000.0 / g_frame_ms : 0.0);
     printf("  game (update)  : %.2f ms   renderer (draw): %.2f ms\n", g_upd_ms, g_draw_ms);
-    printf("frames           : 600 update+draw (%d/%d ok)\n", g_updates, g_draws);
+    printf("after 1 press    : %.2f ms update + %.2f ms draw per frame\n",
+           g_upd2_ms, g_draw2_ms);
+    printf("frames           : 240 paced update+draw (%d/%d ok)\n", g_updates, g_draws);
     {
         int i, canvases = 0, painted = 0;
         for (i = 0; i < r->node_count; i++) {

@@ -1,3 +1,37 @@
+## 2026-11-27 - Diagnostics for a silent stall, and honest frame numbers
+
+The game's animation loop runs at 60 fps and its canvas is cleared every frame,
+but nothing is ever drawn on it. Finding that required better instruments than
+I had, so this build is mostly diagnostics.
+
+- **`CWV_CONSOLE_STREAM=1` (108)** mirrors the page console to stderr as lines
+  are written. The in-page console is a ring buffer, so a loading screen evicts
+  exactly the early lines you need when a loader stalls.
+- **`getContext()` refusal is explained (108).** It returns null for anything
+  but "2d", and now logs why: not a canvas, canvas disabled by the beta key, or
+  an unimplemented context type. A page silently handed null was
+  indistinguishable from a page that draws nothing.
+- **`js_pending_raf()` / `js_pending_timers()` (108).** Public counters for
+  outstanding scheduled work. A loop that has silently stopped looks exactly
+  like a page that draws nothing; this tells the two apart.
+- **Dynamic scripts and XHR are named in the console (108)**, with the URL and
+  outcome, so a loader waiting on one asset is visible.
+- **Boot harness (108)** paces frames at 60 Hz instead of running 600 of them in
+  0.2 s (the game's loader and animation advance on wall-clock time, so the old
+  loop gave it about a dozen animation callbacks), runs 120 further frames after
+  a console press, reports pending work, and probes the animation loop by
+  wrapping `requestAnimationFrame` *and* `requestAnimFrame` (GameMaker schedules
+  through its own polyfill).
+- **Measured (desktop x86, stub renderer, paced):** page load 2.55 s; 0.45 ms
+  game update and 0.03 ms renderer draw per frame before input, 0.49 ms and
+  0.03 ms after. The animation loop registers 60 frames in 60 paced frames.
+- **Where it stalls:** the loader announces 23 `sn_*` sound assets and only one
+  dynamic `<script>` ever reaches appendChild
+  (`tph_ArmorGamesIntro.js`). Zero XHR requests are made, so this is not the
+  synchronous XHR path. Next step is identifying which loader path announces
+  those 23 assets.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-27 - dynamic scripts, parentNode, and the first frame timing
 
 The game now allocates and clears its own 800x600 canvas, and the harness can

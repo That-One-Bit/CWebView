@@ -192,6 +192,18 @@ static void js_console_add(CwvJs *js, const char *level, const char *msg) {
     /* build the full line first so repeat detection compares identically
      * formatted text (level prefix included) */
     snprintf(line, VW_CONSOLE_LINE, "%.8s: %.240s", level, msg);
+    /* (108) CWV_CONSOLE_STREAM=1 mirrors the page console to stderr as it is
+     * written.  The in-page console is a ring buffer, so a loading screen
+     * evicts exactly the early lines you need when diagnosing a stall. */
+    {
+        static int stream_checked = 0, stream_on = 0;
+        if (!stream_checked) {
+            const char *v = getenv("CWV_CONSOLE_STREAM");
+            stream_on = (v && v[0] == '1');
+            stream_checked = 1;
+        }
+        if (stream_on) fprintf(stderr, "[js] %s\n", line);
+    }
     /* same line twice in a row -> count it, don't store it again */
     if (js->console_count > 0) {
         int last = js->console_count - 1;
@@ -3645,11 +3657,19 @@ static duk_ret_t js_el_append_child(duk_context *ctx) {
             resolve_url(r->base_url, c->src, url, sizeof(url));
             snprintf(origin, sizeof(origin), "<script %.80s>", c->src);
             if (load_resource(r, url, &data, &size) == 0 && data) {
+                char note[VW_CONSOLE_LINE];
                 data[size] = 0;
                 js_run_source(r, (const char *)data, origin);
                 free(data);
+                /* (108) name every dynamic script in the console: a loader
+                 * that stalls on one silent asset is otherwise invisible. */
+                snprintf(note, sizeof(note), "dynamic script loaded: %.200s", url);
+                js_console_add(r->js, "hint", note);
                 js_call_handler(r, 0, "onload");
             } else {
+                char note[VW_CONSOLE_LINE];
+                snprintf(note, sizeof(note), "dynamic script FAILED: %.200s", url);
+                js_console_add(r->js, "hint", note);
                 js_call_handler(r, 0, "onerror");
             }
         }
@@ -3772,6 +3792,20 @@ static duk_ret_t js_el_get_context(duk_context *ctx) {
     if (!r || idx < 0 || idx >= r->node_count || !r->nodes[idx].is_canvas ||
         !cwv_canvas_enabled() || !kind || strcmp(kind, "2d") != 0 ||
         !js_canvas_ensure(&r->nodes[idx])) {
+        /* (108) Say WHY a context was refused.  A page that asks for webgl
+         * and silently gets null is otherwise indistinguishable from a page
+         * that draws nothing, which is exactly the confusion this caused. */
+        if (r && r->js && kind) {
+            char line[VW_CONSOLE_LINE];
+            const char *why = "unknown";
+            if (!r || idx < 0 || idx >= r->node_count) why = "not a node";
+            else if (!r->nodes[idx].is_canvas) why = "element is not a canvas";
+            else if (!cwv_canvas_enabled()) why = "canvas disabled (beta-enable-canvas off)";
+            else if (strcmp(kind, "2d") != 0) why = "only the 2d context is implemented";
+            else why = "backing store allocation failed";
+            snprintf(line, sizeof(line), "getContext(\"%s\") returned null: %s", kind, why);
+            js_console_add(r->js, "hint", line);
+        }
         duk_push_null(ctx); return 1;
     }
 
@@ -4635,6 +4669,13 @@ static duk_ret_t xhr_send(duk_context *ctx) {
         duk_push_int(ctx, 4);                            /* DONE */
         duk_put_prop_string(ctx, -2, "readyState");
         duk_pop(ctx);
+        if (r && r->js) {   /* (108) XHR traffic is otherwise invisible */
+            char note[VW_CONSOLE_LINE];
+            snprintf(note, sizeof(note), "xhr %s -> %d (%.160s)",
+                     duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "?", status,
+                     duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "");
+            js_console_add(r->js, "hint", note);
+        }
     }
     xhr_fire(ctx, "onreadystatechange");
     if (status >= 0) xhr_fire(ctx, "onload");
@@ -5716,6 +5757,23 @@ int js_eval(CwvRenderer *r, const char *javascript) {
     if (!r || !javascript) return -1;
     if (js_ensure_context(r) < 0) return -1;
     return js_run_source(r, javascript, "eval");
+}
+
+/* (108) Diagnostics: how much scheduled work is outstanding.  A page whose
+ * animation loop has silently stopped looks exactly like a page that draws
+ * nothing, and this is what tells the two apart. */
+int js_pending_raf(const CwvRenderer *r) {
+    int slot, n = 0;
+    if (!r || !r->js) return 0;
+    for (slot = 0; slot < VW_MAX_RAF; slot++) if (r->js->raf[slot].active) n++;
+    return n;
+}
+
+int js_pending_timers(const CwvRenderer *r) {
+    int slot, n = 0;
+    if (!r || !r->js) return 0;
+    for (slot = 0; slot < VW_MAX_TIMERS; slot++) if (r->js->timers[slot].active) n++;
+    return n;
 }
 
 int js_is_active(const CwvRenderer *r) {
