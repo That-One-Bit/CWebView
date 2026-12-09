@@ -153,6 +153,15 @@ struct CwvJs {
         char fn_key[16];
     } listeners[VW_MAX_LISTENERS];
     int listener_count;
+
+    /* (109) Image loads complete on the NEXT tick, not inside the src setter.
+     * A browser fires onload asynchronously, so `img.src = url; img.onload =
+     * fn;` works - the handler is attached before the event.  Firing
+     * synchronously broke exactly that ordering and left asset loaders
+     * waiting for an onload they had attached one line too late. */
+    int img_pending[64];
+    char img_pending_type[64][16];   /* "onload", "onerror", "oncanplaythrough" */
+    int img_pending_count;
 };
 
 /* Milliseconds since boot.  clock() is portable C and works on the Vita;
@@ -3507,22 +3516,44 @@ static duk_ret_t js_img_src_set(duk_context *ctx) {
     int idx = js_this_element(ctx);
     const char *url = duk_safe_to_string(ctx, 0);
     if (r && idx >= 0 && idx < r->node_count && url && *url) {
-        if (cwv_node_load_image(r, idx, url) == 0) {
-            /* this.onload, if the caller installed one */
-            duk_push_this(ctx);
-            duk_get_prop_string(ctx, -1, "onload");
-            if (duk_is_function(ctx, -1)) {
-                duk_push_this(ctx);
-                if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) {
-                    js_report_error(r, "img.onload");
-                    duk_pop(ctx);
-                } else {
-                    duk_pop(ctx);
-                }
-            } else {
-                duk_pop(ctx);
+        CwvNode *n = &r->nodes[idx];
+        int slot = r->js->img_pending_count;
+        int room = slot < (int)(sizeof(r->js->img_pending) /
+                                sizeof(r->js->img_pending[0]));
+        if (!strcmp(n->tag, "img")) {
+            if (cwv_node_load_image(r, idx, url) == 0 && room) {
+                r->js->img_pending[slot] = idx;
+                snprintf(r->js->img_pending_type[slot],
+                         sizeof(r->js->img_pending_type[slot]), "onload");
+                r->js->img_pending_count++;
+            } else if (room) {
+                r->js->img_pending[slot] = idx;
+                snprintf(r->js->img_pending_type[slot],
+                         sizeof(r->js->img_pending_type[slot]), "onerror");
+                r->js->img_pending_count++;
             }
-            duk_pop(ctx);
+        } else if (room) {
+            /* (109) <audio>/<video>/<source>: the loader only needs to know
+             * the file is there before it counts the asset as ready.  Trying
+             * to decode these as images was why sound assets never finished. */
+            char resolved[1200];
+            unsigned char *data = NULL;
+            size_t size = 0;
+            int found;
+            resolve_url(r->base_url, url, resolved, sizeof(resolved));
+            found = load_resource(r, resolved, &data, &size) == 0 && data != NULL;
+            free(data);
+            r->js->img_pending[slot] = idx;
+            snprintf(r->js->img_pending_type[slot],
+                     sizeof(r->js->img_pending_type[slot]),
+                     found ? "oncanplaythrough" : "onerror");
+            r->js->img_pending_count++;
+            {
+                char note[VW_CONSOLE_LINE];
+                snprintf(note, sizeof(note), "<%s> src %s: %.160s", n->tag,
+                         found ? "ready" : "MISSING", resolved);
+                js_console_add(r->js, "hint", note);
+            }
         }
     }
     return 0;
@@ -3649,6 +3680,12 @@ static duk_ret_t js_el_append_child(duk_context *ctx) {
          * runtime loads its sound data: it sets src, appends, and waits for
          * onload to count the asset as done.  Without this the loader waits
          * forever.  Load, run, then fire the callback. */
+        if (!strcmp(c->tag, "script")) {
+            char note[VW_CONSOLE_LINE];
+            snprintf(note, sizeof(note), "appendChild <script> src='%.160s'",
+                     c->src[0] ? c->src : "(none)");
+            js_console_add(r->js, "hint", note);
+        }
         if (!strcmp(c->tag, "script") && c->src[0]) {
             char url[1200];
             unsigned char *data = NULL;
@@ -5977,6 +6014,16 @@ void js_tick(CwvRenderer *r) {
         else
             r->js->timers[slot].active = 0;
     }
+    /* (109) Image load events queued by img.src this frame. */
+    while (r->js->img_pending_count > 0) {
+        int idx_slot = --r->js->img_pending_count;
+        int idx = r->js->img_pending[idx_slot];
+        if (idx < 0 || idx >= r->node_count) continue;
+        js_push_element(r->js->ctx, idx);
+        js_call_handler(r, -1, r->js->img_pending_type[idx_slot]);
+        duk_pop(r->js->ctx);
+    }
+
     /* (97) requestAnimationFrame callbacks run once per rendered frame.
      * `active` is cleared BEFORE the call so a callback that re-registers
      * (the usual game-loop pattern) gets a fresh slot and is not called

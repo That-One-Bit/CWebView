@@ -1,3 +1,32 @@
+## 2026-11-27 - Load events fire on the next tick, like a browser
+
+A correctness fix that matters far beyond this game: the engine fired image load
+events inside the `src` setter, which is not what a browser does and which
+silently breaks the most common loader pattern there is.
+
+- **`img.src` fires `onload` on the next tick (109).** A browser queues the
+  event, so `img.src = url; img.onload = fn;` works. Firing synchronously meant
+  a handler attached one line later never ran, and an asset loader waited for a
+  completion that had already gone by. The event now goes on a pending queue and
+  `js_tick` fires it on the following frame.
+- **`<audio>`/`<video>`/`<source>` `src` (109).** The element `src` setter tried
+  to decode everything as an image, so a sound asset failed and fired nothing at
+  all. Non-image elements now check that the file exists and report
+  `oncanplaythrough` or `onerror` on the next tick.
+- **`onerror` now fires for a missing image (109)**, instead of staying silent.
+- **Page load improved** from 2.55 s to about 1.9 s for the fixture (fewer
+  failed decodes to log).
+- **Attempted and reverted:** Audio-element event plumbing
+  (`addEventListener`/`canplaythrough` on `Audio`). Two gates caught it as
+  wrong, and instrumentation proved the game never constructs an `Audio`
+  object, so it was reverted rather than debugged. The finding is in the
+  changelog so the next attempt starts from evidence.
+- **Still open:** the loader announces 43 assets and never reaches its
+  "Entering main loop" step. Only one dynamic `<script>`, zero `Audio`
+  constructions and zero XHR requests occur, so the sound path is none of those
+  three and that is the next thing to identify.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-27 - Diagnostics for a silent stall, and honest frame numbers
 
 The game's animation loop runs at 60 fps and its canvas is cleared every frame,
