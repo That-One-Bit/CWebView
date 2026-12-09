@@ -1,3 +1,20 @@
+## 2026-12-09 - Proposal: HTML menu with a native fallback
+
+Documentation only; no engine changes.
+
+- New `docs/MENU_HTML.md` records the proposal to draw the in-app menu as a
+  normal HTML/CSS/JS page instead of native code, with a `CWV.*` bridge over
+  the host calls that already exist.
+- The recommendation is "both, with the native menu as an automatic fallback",
+  not "replace": the menu is the recovery path when a page hangs the JS engine,
+  it must draw the built-in Exit button even when its config is missing, and it
+  must open before any JS context exists.
+- Also records what browser DevTools does and does not cover for menu work:
+  the page itself is debuggable in Chrome, the console is not (no CDP on Vita,
+  Wii U or Wii), and `CWV_CONSOLE_STREAM` plus the in-engine DevTools panel are
+  the on-device equivalents.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-27 - The loader finishes: element identity and the main loop
 
 mLIFF now reaches its own "Entering main loop..." with every asset loaded. Two
