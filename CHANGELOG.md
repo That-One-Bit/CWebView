@@ -1,3 +1,32 @@
+## 2026-12-09 - Timers on a wall clock: mLIFF's frame pump runs
+
+The frame loop was dying one frame after the main loop started, and the cause
+was the engine's clock.
+
+- **`js_now_ms()` uses a wall clock, not CPU time (113).** `clock()` counts
+  processor time, so a page that sleeps or waits for vsync sees its clock crawl:
+  `setTimeout(fn, 16)` fires long after 16 ms and any loop that reschedules
+  itself through timers stops. mLIFF's pump did exactly that. On the POSIX ports
+  it now reads `CLOCK_MONOTONIC`; mingw declares the constant without a linkable
+  symbol, so `_WIN32` keeps the CPU clock as a documented fallback.
+- **mLIFF now runs a real loop:** phase 3, 421 frame ticks over the harness run,
+  about 6 canvas drawing calls per frame and 2214 in total, where before there
+  were 19 in total and no per-frame calls at all.
+- **Page load fell from 1.84 s to 0.44 s** as a side effect, because the loader's
+  own timed waits stopped waiting on CPU time.
+- **Frame cost, honestly measured (desktop x86, stub renderer):** 10.95 ms game
+  update plus 0.04 ms renderer per frame, about 55 fps equivalent. That is a
+  real workload now, not the idle 0.45 ms of the previous build, and it is the
+  number to watch on Vita hardware.
+- **Still flat:** every canvas reports a single colour, so the draw calls are
+  reaching a surface that does not end up on screen, or drawing only a clear.
+  Next step is recording which canvas node receives the ops.
+- **Mod sources are the project directory now.** `experimental/liff-port/mods/`
+  is the source of truth, mirrored into `web/mods/` by
+  `tools/liff_mods_sync.py` (with `--check` for CI) so the page can read them.
+  The README says which side to edit.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-12-09 - Mods as real files, and XHR that behaves like a browser
 
 The console-input mod now lives in the game directory as editable files, and the

@@ -172,6 +172,23 @@ struct CwvJs {
 /* Milliseconds since boot.  clock() is portable C and works on the Vita;
  * scripts only need "did the timer expire yet", not wall-clock accuracy. */
 static unsigned long long js_now_ms(void) {
+    /* (113) WALL clock, not CPU time.
+     *
+     * clock() counts processor time, so a page that sleeps or waits for vsync
+     * sees its clock crawl: setTimeout(fn, 16) fires long after 16 ms, and any
+     * game loop that schedules itself through timers stalls.  mLIFF's frame
+     * pump did exactly that and froze one frame after entering its main loop.
+     * CLOCK_MONOTONIC is available on the POSIX ports; where it is missing,
+     * unimplemented, or (mingw) declared without a linkable symbol, the CPU
+     * clock stays as the fallback. */
+#if defined(CLOCK_MONOTONIC) && !defined(_WIN32)
+    {
+        struct timespec ts;
+        if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+            return (unsigned long long)ts.tv_sec * 1000ULL +
+                   (unsigned long long)(ts.tv_nsec / 1000000L);
+    }
+#endif
     return (unsigned long long)((double)clock() * 1000.0 / (double)CLOCKS_PER_SEC);
 }
 
@@ -4464,7 +4481,7 @@ static duk_ret_t js_prompt(duk_context *ctx) {
 static duk_ret_t js_location_part(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     const char *part = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "";
-    const char *url = (r && r->base_url) ? r->base_url : "";
+    const char *url = (r ? r->base_url : "");
     const char *scheme_end = strstr(url, "://");
     size_t scheme_len = scheme_end ? (size_t)(scheme_end - url) : 0;
     const char *after = scheme_end ? scheme_end + 3 : url;
@@ -4726,18 +4743,6 @@ static duk_ret_t xhr_open(duk_context *ctx) {
     return 0;
 }
 
-static void xhr_fire(duk_context *ctx, const char *prop) {
-    duk_push_this(ctx);
-    duk_get_prop_string(ctx, -1, prop);
-    if (duk_is_function(ctx, -1)) {
-        duk_dup(ctx, -2);
-        duk_pcall_method(ctx, 0);
-        duk_pop(ctx);
-    } else {
-        duk_pop(ctx);
-    }
-    duk_pop(ctx);
-}
 
 /* (112) XHR completion.
  *
@@ -5348,9 +5353,9 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
      * undefined there stopped the boot. */
     duk_push_global_object(ctx);
     duk_get_prop_string(ctx, -1, "document");
-    duk_push_string(ctx, (r && r->base_url) ? r->base_url : "");
+    duk_push_string(ctx, (r ? r->base_url : ""));
     duk_put_prop_string(ctx, -2, "URL");
-    duk_push_string(ctx, (r && r->base_url) ? r->base_url : "");
+    duk_push_string(ctx, (r ? r->base_url : ""));
     duk_put_prop_string(ctx, -2, "documentURI");
     duk_push_string(ctx, "");           duk_put_prop_string(ctx, -2, "referrer");
     duk_push_string(ctx, "UTF-8");      duk_put_prop_string(ctx, -2, "characterSet");

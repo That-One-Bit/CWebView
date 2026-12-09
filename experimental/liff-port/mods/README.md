@@ -1,8 +1,17 @@
 # LIFF mods
 
 Mod packages for the Lost in Firefly Forest fixture. Each folder is a mod
-source tree; the ModKit loads them from `web/mods_bundled.js` as base64 zips
-containing `package.jsonc` + `init.js`.
+source tree: `package.jsonc` plus the files the manifest names.
+
+These folders are the source of truth and are edited in place. The engine can
+only read files under the page root, so `tools/liff_mods_sync.py` mirrors them
+into `web/mods/` and writes the `mods/index.json` the ModKit reads at boot:
+
+    python3 tools/liff_mods_sync.py          # after editing a mod
+    python3 tools/liff_mods_sync.py --check  # fails when the mirror is stale
+
+`web/mods/` is generated - edit here, not there. Mods that ship inside a packed
+game instead are still read from `web/mods_bundled.js`.
 
 Nothing here modifies the game. `web/html5game/Lost.js` is the stock build.
 
