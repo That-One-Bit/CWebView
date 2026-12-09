@@ -49,6 +49,9 @@ int main(void) {
     js_console_dump(r, console, sizeof(console));
     mod_loaded = strstr(console, "[modkit]") != NULL || strstr(console, "ConsoleInput") != NULL;
 
+    js_eval(r, "console.log('PROBE body=' + (typeof document.body) +"
+               " ' style=' + (typeof document.body === 'object' && document.body ? typeof document.body.style : 'n/a') +"
+               " ' nodes=' + (document.getElementsByTagName ? document.getElementsByTagName('body').length : 'noTagApi'));");
     /* Probe the chain the way the game receives input: a property handler.
      * The mod must turn the raw console event into a KeyboardEvent for it. */
     js_eval(r,

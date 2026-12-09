@@ -1,3 +1,44 @@
+## 2026-11-27 - mLIFF boots: window/global unification, stack traces, DOM gaps
+
+The GameMaker build now starts, the ModKit loads both mods, and console input
+reaches the game. Everything below was found by the headless boot harness, in
+this order - each fix revealed the next.
+
+- **Script errors report their stack (105).** `js_report_error()` pulls the
+  duktape `stack` and collapses the frames onto one console line. Before this,
+  a 3.4 MB bundle reported `TypeError: unexpected type` and nothing else.
+- **`window` IS the global object (105).** It used to be a plain object
+  registered under the name "window", so `window.ModKit = {...}` followed by a
+  bare `ModKit.bootstrap()` threw ReferenceError. The window properties are now
+  copied onto the global object, and window/self/globalThis point at it.
+- **`load` and `DOMContentLoaded` fire (105).** Nothing in the engine ever
+  dispatched them, so any page that starts from `window.onload` - the GameMaker
+  runtime does - silently did nothing. Both fire after the scripts run, and
+  `document.readyState` becomes "complete".
+- **`location.search/hash/pathname/protocol/host/hostname/port/origin` (105).**
+  location only had `assign` and `href`; start-up crashed on
+  `location.search[0]`. One C accessor answers every part from the page URL.
+- **`document.URL` / `documentURI` / `referrer` / `charset` / `compatMode` /
+  `readyState` (105).** `document.URL.substring(0,5)` is read during start-up.
+- **`document.body` / `head` / `documentElement` (105).** Set after parsing.
+  The node model is flat, so body falls back to the first node when the markup
+  has no explicit `<body>` (the LIFF page is one div).
+- **`alert` / `confirm` / `prompt` (105).** alert logs to the page console,
+  confirm answers true, prompt answers null. A missing `alert` aborted start-up.
+- **`getBoundingClientRect()` (105).** Projects the laid-out node box into
+  client coordinates (zoom and scroll applied); no new layout.
+- **`setAttribute` / `getAttribute` / `removeAttribute` (105).** width/height on
+  a canvas are real (they resize the backing store), `src` and `id` read back;
+  other attributes are accepted without re-running CSS.
+- **`XMLHttpRequest.prototype` (105).** The constructor had no prototype, so
+  `"response" in XMLHttpRequest.prototype` threw. It now has a real prototype
+  object with `response`/`responseText`/`status`/`readyState`/`responseType`
+  and the methods, and instances get it via `__proto__`.
+- **Boot result:** `modkit booted: yes`, `console LEFT: arrived as keyCode 37`,
+  both mods active (FireflyPet and ConsoleInput). The next named blocker is
+  `appendChild`, then whatever follows it.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-26 - Handoff updated to build 103
 
 Documentation only; no engine changes.

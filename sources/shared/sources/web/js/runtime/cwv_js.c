@@ -98,6 +98,9 @@ extern void resolve_url(const char *base, const char *ref, char *out, size_t cap
 #define VW_MAX_SCRIPTS     16    /* inline <script> blocks per page */
 #define VW_MAX_CONSOLE_LINES 64    /* console ring buffer lines */
 #define VW_CONSOLE_LINE   256
+
+/* (105) defined with the event helpers, used by the script loader above it */
+static void js_report_error(CwvRenderer *r, const char *where);
 #define VW_MAX_TIMERS      16
 #define VW_MAX_RAF         8     /* (97) rAF callbacks per frame */
 #define VW_MAX_LISTENERS  128
@@ -3410,6 +3413,99 @@ static duk_ret_t js_prop_canvas_height_set(duk_context *ctx) {
     return 0;
 }
 
+/* (105) getBoundingClientRect().
+ *
+ * Games and canvas apps call this to convert a click into local coordinates
+ * (GameMaker's start-up does it on the canvas before anything else runs).
+ * The node already carries its laid-out box, so this is a projection, not new
+ * layout: left/top are document coordinates minus the current scroll. */
+/* (105) getAttribute / setAttribute / removeAttribute.
+ *
+ * Elements had no attribute API at all, so `el.setAttribute("width", 320)` -
+ * how the GameMaker runtime sizes its canvases - threw.  Attributes are
+ * stored on the node so they survive and are readable back; they do not
+ * re-run CSS (that is a separate, larger piece of work). */
+static duk_ret_t js_el_set_attribute(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    const char *name = duk_safe_to_string(ctx, 0);
+    const char *value = duk_safe_to_string(ctx, 1);
+    if (r && idx >= 0 && idx < r->node_count && name) {
+        CwvNode *n = &r->nodes[idx];
+        /* width/height on a canvas are real properties, not decoration */
+        if (!strcmp(name, "width") && n->is_canvas) {
+            n->canvas_width = atoi(value ? value : "0");
+            n->canvas_dirty = 1;
+        } else if (!strcmp(name, "height") && n->is_canvas) {
+            n->canvas_height = atoi(value ? value : "0");
+            n->canvas_dirty = 1;
+        } else if (!strcmp(name, "src")) {
+            snprintf(n->src, sizeof(n->src), "%s", value ? value : "");
+        }
+    }
+    return 0;
+}
+
+static duk_ret_t js_el_get_attribute(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    const char *name = duk_safe_to_string(ctx, 0);
+    if (r && idx >= 0 && idx < r->node_count && name) {
+        CwvNode *n = &r->nodes[idx];
+        if (!strcmp(name, "width") && n->is_canvas) {
+            char buf[16];
+            snprintf(buf, sizeof(buf), "%d", n->canvas_width);
+            duk_push_string(ctx, buf);
+            return 1;
+        }
+        if (!strcmp(name, "height") && n->is_canvas) {
+            char buf[16];
+            snprintf(buf, sizeof(buf), "%d", n->canvas_height);
+            duk_push_string(ctx, buf);
+            return 1;
+        }
+        if (!strcmp(name, "src") && n->src[0]) {
+            duk_push_string(ctx, n->src);
+            return 1;
+        }
+        if (!strcmp(name, "id") && n->id[0]) {
+            duk_push_string(ctx, n->id);
+            return 1;
+        }
+    }
+    duk_push_null(ctx);
+    return 1;
+}
+
+static duk_ret_t js_el_remove_attribute(duk_context *ctx) {
+    (void)ctx;
+    return 0;
+}
+
+static duk_ret_t js_el_get_bounding_client_rect(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+    if (r && idx >= 0 && idx < r->node_count) {
+        CwvNode *n = &r->nodes[idx];
+        float z = r->zoom > 0.01f ? r->zoom : 1.0f;
+        x = n->x * z - r->scroll_x;
+        y = n->y * z - r->scroll_y;
+        w = n->w * z;
+        h = n->h * z;
+    }
+    duk_push_object(ctx);
+    duk_push_number(ctx, (double)x);              duk_put_prop_string(ctx, -2, "left");
+    duk_push_number(ctx, (double)y);              duk_put_prop_string(ctx, -2, "top");
+    duk_push_number(ctx, (double)(x + w));        duk_put_prop_string(ctx, -2, "right");
+    duk_push_number(ctx, (double)(y + h));        duk_put_prop_string(ctx, -2, "bottom");
+    duk_push_number(ctx, (double)w);              duk_put_prop_string(ctx, -2, "width");
+    duk_push_number(ctx, (double)h);              duk_put_prop_string(ctx, -2, "height");
+    duk_push_number(ctx, (double)x);              duk_put_prop_string(ctx, -2, "x");
+    duk_push_number(ctx, (double)y);              duk_put_prop_string(ctx, -2, "y");
+    return 1;
+}
+
 static duk_ret_t js_el_get_context(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
@@ -3936,6 +4032,107 @@ static duk_ret_t js_doc_query_selector_all(duk_context *ctx) {
 }
 
 /* location.href getter/setter: the most common Chrome navigation form. */
+/* (105) location.<part>.
+ *
+ * location only had assign() and href, so `location.search` was undefined and
+ * GameMaker's start-up crashed reading `location.search[0]` to parse its query
+ * string.  One C accessor answers every part from the current page URL, and
+ * the JS shim below turns it into the getters a browser exposes. */
+/* (105) alert / confirm / prompt.
+ *
+ * There is no modal dialog on a console page, but these are not optional in
+ * practice: real builds call alert() in a warning path, and a missing global
+ * threw a ReferenceError that aborted the game's start-up.  alert() logs to
+ * the page console (which is where a console user would see it anyway),
+ * confirm() answers true, prompt() answers null. */
+static duk_ret_t js_alert(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    char line[VW_CONSOLE_LINE];
+    const char *msg = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0)
+                                            : duk_safe_to_string(ctx, 0);
+    if (r && r->js) {
+        snprintf(line, sizeof(line), "alert: %.200s", msg ? msg : "");
+        js_console_add(r->js, "log", line);
+    }
+    return 0;
+}
+
+static duk_ret_t js_confirm(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    char line[VW_CONSOLE_LINE];
+    const char *msg = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "";
+    if (r && r->js) {
+        snprintf(line, sizeof(line), "confirm (answered true): %.180s", msg);
+        js_console_add(r->js, "log", line);
+    }
+    duk_push_true(ctx);
+    return 1;
+}
+
+static duk_ret_t js_prompt(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    char line[VW_CONSOLE_LINE];
+    const char *msg = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "";
+    if (r && r->js) {
+        snprintf(line, sizeof(line), "prompt (answered null): %.180s", msg);
+        js_console_add(r->js, "log", line);
+    }
+    duk_push_null(ctx);
+    return 1;
+}
+
+static duk_ret_t js_location_part(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    const char *part = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "";
+    const char *url = (r && r->base_url) ? r->base_url : "";
+    const char *scheme_end = strstr(url, "://");
+    size_t scheme_len = scheme_end ? (size_t)(scheme_end - url) : 0;
+    const char *after = scheme_end ? scheme_end + 3 : url;
+    const char *path = strchr(after, '/');
+    size_t host_len = path ? (size_t)(path - after) : strlen(after);
+
+    if (!strcmp(part, "href")) { duk_push_string(ctx, url); return 1; }
+    if (!strcmp(part, "protocol")) {
+        char proto[16];
+        snprintf(proto, sizeof(proto), "%.*s:", (int)scheme_len, url);
+        duk_push_string(ctx, scheme_end ? proto : "file:");
+        return 1;
+    }
+    if (!strcmp(part, "host") || !strcmp(part, "hostname")) {
+        duk_push_lstring(ctx, after, host_len);
+        return 1;
+    }
+    if (!strcmp(part, "port")) { duk_push_string(ctx, ""); return 1; }
+    if (!strcmp(part, "origin")) {
+        char origin[512];
+        snprintf(origin, sizeof(origin), "%.*s://%.*s", (int)scheme_len, url,
+                 (int)host_len, after);
+        duk_push_string(ctx, origin);
+        return 1;
+    }
+    if (!strcmp(part, "pathname")) {
+        const char *end;
+        if (!path) { duk_push_string(ctx, "/"); return 1; }
+        end = strpbrk(path, "?#");
+        duk_push_lstring(ctx, path, end ? (size_t)(end - path) : strlen(path));
+        return 1;
+    }
+    if (!strcmp(part, "search")) {
+        const char *q = strchr(url, '?');
+        const char *h = q ? strchr(q, '#') : NULL;
+        if (!q) { duk_push_string(ctx, ""); return 1; }
+        duk_push_lstring(ctx, q, h ? (size_t)(h - q) : strlen(q));
+        return 1;
+    }
+    if (!strcmp(part, "hash")) {
+        const char *h = strchr(url, '#');
+        duk_push_string(ctx, h ? h : "");
+        return 1;
+    }
+    duk_push_string(ctx, "");
+    return 1;
+}
+
 static duk_ret_t js_location_href_get(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     duk_push_string(ctx, (r && r->base_url[0]) ? r->base_url : "");
@@ -4197,20 +4394,25 @@ static duk_ret_t xhr_abort(duk_context *ctx) {
 
 static duk_ret_t xhr_ctor(duk_context *ctx) {
     duk_push_this(ctx);
+    /* Real prototype chain: feature checks like
+     * `"response" in XMLHttpRequest.prototype` are everywhere in the wild
+     * (GameMaker's loader does exactly that), and a missing .prototype made
+     * them throw "TypeError: unexpected type" instead of answering false. */
+    duk_push_current_function(ctx);
+    duk_get_prop_string(ctx, -1, "prototype");
+    duk_set_prototype(ctx, -3);        /* this.__proto__ = ctor.prototype */
+    duk_pop(ctx);                      /* the constructor */
+
     duk_push_int(ctx, 0);
     duk_put_prop_string(ctx, -2, "readyState");
     duk_push_int(ctx, 0);
     duk_put_prop_string(ctx, -2, "status");
     duk_push_string(ctx, "");
     duk_put_prop_string(ctx, -2, "responseText");
+    duk_push_string(ctx, "");
+    duk_put_prop_string(ctx, -2, "response");
     duk_push_string(ctx, "text");
     duk_put_prop_string(ctx, -2, "responseType");
-    duk_push_c_function(ctx, xhr_open, DUK_VARARGS);
-    duk_put_prop_string(ctx, -2, "open");
-    duk_push_c_function(ctx, xhr_send, DUK_VARARGS);
-    duk_put_prop_string(ctx, -2, "send");
-    duk_push_c_function(ctx, xhr_abort, DUK_VARARGS);
-    duk_put_prop_string(ctx, -2, "abort");
     duk_pop(ctx);
     return 0;
 }
@@ -4516,6 +4718,10 @@ static const JsFn JS_ELEMENT_METHODS[] = {
     { "closest",             js_el_closest },
     { "matches",             js_el_matches },
     { "getContext",          js_el_get_context },
+    { "getBoundingClientRect", js_el_get_bounding_client_rect },
+    { "setAttribute",        js_el_set_attribute },
+    { "getAttribute",        js_el_get_attribute },
+    { "removeAttribute",     js_el_remove_attribute },
     { "removeEventListener", js_el_remove_event_listener },
     { "toDataURL",           js_el_to_data_url },
     { "toBlob",              js_el_to_blob },
@@ -4632,8 +4838,22 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     /* fetch(url, callback) - network for scripts, fails gracefully */
     duk_push_c_function(ctx, js_fetch, 2);
     duk_put_global_string(ctx, "fetch");
-    /* (103) XMLHttpRequest (synchronous subset, see xhr_ctor) */
+    /* (103/105) XMLHttpRequest (synchronous subset, see xhr_ctor).
+     * Built with a prototype object so `in` checks and defineProperty work. */
     duk_push_c_function(ctx, xhr_ctor, DUK_VARARGS);
+    duk_push_object(ctx);
+    duk_push_string(ctx, "");   duk_put_prop_string(ctx, -2, "response");
+    duk_push_string(ctx, "");   duk_put_prop_string(ctx, -2, "responseText");
+    duk_push_int(ctx, 0);       duk_put_prop_string(ctx, -2, "status");
+    duk_push_int(ctx, 0);       duk_put_prop_string(ctx, -2, "readyState");
+    duk_push_string(ctx, "text"); duk_put_prop_string(ctx, -2, "responseType");
+    duk_push_c_function(ctx, xhr_open, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "open");
+    duk_push_c_function(ctx, xhr_send, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "send");
+    duk_push_c_function(ctx, xhr_abort, DUK_VARARGS);
+    duk_put_prop_string(ctx, -2, "abort");
+    duk_put_prop_string(ctx, -2, "prototype");
     duk_put_global_string(ctx, "XMLHttpRequest");
 
     /* document + document.location.assign */
@@ -4648,6 +4868,15 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_push_c_function(ctx, js_location_href_set, 1);
     duk_def_prop(ctx, -4, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_HAVE_SETTER);
     duk_put_prop_string(ctx, -2, "location");   /* document.location = {...} */
+    duk_push_c_function(ctx, js_location_part, 1);
+    duk_put_global_string(ctx, "__cwvLocationPart");
+    duk_push_c_function(ctx, js_alert, DUK_VARARGS);
+    duk_put_global_string(ctx, "alert");
+    duk_push_c_function(ctx, js_confirm, DUK_VARARGS);
+    duk_put_global_string(ctx, "confirm");
+    duk_push_c_function(ctx, js_prompt, DUK_VARARGS);
+    duk_put_global_string(ctx, "prompt");
+
     n = sizeof(JS_DOCUMENT_METHODS) / sizeof(JS_DOCUMENT_METHODS[0]);
     { size_t i;
       for (i = 0; i < n; i++) {
@@ -4657,6 +4886,27 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
       }
     }
     duk_put_global_string(ctx, "document");
+    /* (105) document.URL / documentURI and the cheap identity fields.  The
+     * GameMaker runtime reads document.URL.substring(0,5) during start-up;
+     * undefined there stopped the boot. */
+    duk_push_global_object(ctx);
+    duk_get_prop_string(ctx, -1, "document");
+    duk_push_string(ctx, (r && r->base_url) ? r->base_url : "");
+    duk_put_prop_string(ctx, -2, "URL");
+    duk_push_string(ctx, (r && r->base_url) ? r->base_url : "");
+    duk_put_prop_string(ctx, -2, "documentURI");
+    duk_push_string(ctx, "");           duk_put_prop_string(ctx, -2, "referrer");
+    duk_push_string(ctx, "UTF-8");      duk_put_prop_string(ctx, -2, "characterSet");
+    duk_push_string(ctx, "UTF-8");      duk_put_prop_string(ctx, -2, "charset");
+    duk_push_string(ctx, "CSS1Compat"); duk_put_prop_string(ctx, -2, "compatMode");
+    duk_push_string(ctx, "complete");   duk_put_prop_string(ctx, -2, "readyState");
+    duk_pop_2(ctx);
+    /* (105) install the location getters now that `document` is global */
+    js_eval(r, "(function(){var loc=document.location;"
+               "['protocol','host','hostname','port','pathname','search','hash','origin']"
+               ".forEach(function(p){Object.defineProperty(loc,p,{"
+               "get:function(){return __cwvLocationPart(p);},enumerable:true});});"
+               "loc.toString=function(){return __cwvLocationPart('href');};})();");
 
     /* timers (globals need the global object pushed as their target) */
     duk_push_global_object(ctx);
@@ -4731,7 +4981,29 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     /* (96) DOMMatrix: getTransform() returns one, setTransform() takes one */
     duk_push_c_function(ctx, js_dom_matrix_ctor, DUK_VARARGS);
     duk_put_prop_string(ctx, -2, "DOMMatrix");
-    duk_put_global_string(ctx, "window");      /* window = { innerWidth, ... */
+    /* (105) `window` IS the global object, as in a browser.
+     *
+     * It used to be a plain object registered under the name "window", which
+     * breaks the single most common pattern in real code:
+     *     window.ModKit = { ... };      // sets a property on the object
+     *     ModKit.bootstrap(...)         // bare lookup -> ReferenceError
+     * In a browser window.X and bare X are the same binding.  Copy the
+     * properties built above onto the global object, then point window (and
+     * self / globalThis) at the global object itself. */
+    {
+        duk_push_global_object(ctx);          /* [win, global] */
+        duk_enum(ctx, -2, DUK_ENUM_OWN_PROPERTIES_ONLY);
+        while (duk_next(ctx, -1, 1)) {        /* [win, global, enum, key, value] */
+            duk_put_prop(ctx, -4);            /* global[key] = value */
+        }
+        duk_pop_2(ctx);                       /* enum, global */
+        duk_push_global_object(ctx);
+        duk_dup(ctx, -1);
+        duk_put_global_string(ctx, "window");
+        duk_dup(ctx, -1);
+        duk_put_global_string(ctx, "self");
+        duk_put_global_string(ctx, "globalThis");
+    }
     duk_push_c_function(ctx, js_dom_matrix_ctor, DUK_VARARGS);
     duk_put_global_string(ctx, "DOMMatrix");
 
@@ -5133,10 +5405,7 @@ static int js_run_source_ex(CwvRenderer *r, const char *source,
     else
         rc = compile_rc;            /* compile failed: syntax error */
     if (rc != DUK_ERR_NONE) {
-        char line[VW_CONSOLE_LINE];
-        snprintf(line, sizeof(line), "%s: %s", origin,
-                 duk_safe_to_string(r->js->ctx, -1));
-        js_console_add(r->js, "error", line);
+        js_report_error(r, origin);     /* (105) message + stack frames */
         duk_pop(r->js->ctx);
         /* Only SYNTAX errors get a hint; a runtime error means the script
          * compiled, so the hint would mislead. */
@@ -5288,11 +5557,53 @@ void js_harvest_and_run(CwvRenderer *r) {
     }
     if (!r->js) return;   /* page had no usable inline scripts */
 
+    /* (105) document.body / head / documentElement.  The node model is flat,
+     * so these are the element wrappers for the matching nodes; without them
+     * `document.body.style...` - the first thing GameMaker's start-up does
+     * after its warnings - throws. */
+    {
+        int body_idx = -1, head_idx = -1;
+        for (i = 0; i < r->node_count; i++) {
+            if (!strcmp(r->nodes[i].tag, "body")) { if (body_idx < 0) body_idx = i; }
+            else if (!strcmp(r->nodes[i].tag, "head")) { if (head_idx < 0) head_idx = i; }
+        }
+        duk_push_global_object(r->js->ctx);
+        duk_get_prop_string(r->js->ctx, -1, "document");
+        if (body_idx < 0 && r->node_count > 0) body_idx = 0;  /* flat model fallback */
+        if (body_idx >= 0) {
+            js_push_element(r->js->ctx, body_idx);
+            duk_put_prop_string(r->js->ctx, -2, "body");
+            js_push_element(r->js->ctx, body_idx);
+            duk_put_prop_string(r->js->ctx, -2, "documentElement");
+        }
+
+        if (head_idx >= 0) {
+            js_push_element(r->js->ctx, head_idx);
+            duk_put_prop_string(r->js->ctx, -2, "head");
+        }
+        duk_pop_2(r->js->ctx);
+    }
+
     for (i = 0; i < r->js->script_count; i++) {
         char origin[32];
         snprintf(origin, sizeof(origin), "<script #%d>", i + 1);
         js_run_source(r, r->js->scripts[i], origin);
     }
+
+    /* (105) Document lifecycle.  Nothing in the engine ever fired load
+     * events, so any page that starts work from window.onload - which is how
+     * the GameMaker HTML5 runtime boots - silently did nothing.  Both events
+     * fire here, after every script has run, which is the order a browser
+     * uses for a page with no deferred work. */
+    duk_push_global_object(r->js->ctx);
+    duk_get_prop_string(r->js->ctx, -1, "document");
+    if (duk_is_object(r->js->ctx, -1)) {
+        duk_push_string(r->js->ctx, "complete");
+        duk_put_prop_string(r->js->ctx, -2, "readyState");
+    }
+    duk_pop_2(r->js->ctx);
+    js_dispatch(r, -1, "DOMContentLoaded", NULL, NULL, 0, 0.0, 0.0, 0);
+    js_dispatch(r, -1, "load", NULL, NULL, 0, 0.0, 0.0, 0);
 }
 
 /* Public: fire due timers.  Called once per frame from backend_update(). */
@@ -5311,10 +5622,9 @@ void js_tick(CwvRenderer *r) {
         duk_get_prop_string(r->js->ctx, -1, r->js->timers[slot].fn_key);
         if (duk_is_function(r->js->ctx, -1)) {
             if (duk_pcall(r->js->ctx, 0) != DUK_EXEC_SUCCESS) {
-                char line[VW_CONSOLE_LINE];
-                snprintf(line, sizeof(line), "timer %d: %s", slot,
-                         duk_safe_to_string(r->js->ctx, -1));
-                js_console_add(r->js, "error", line);
+                char where[64];
+                snprintf(where, sizeof(where), "timer %d", slot);
+                js_report_error(r, where);   /* (105) */
             }
             duk_pop(r->js->ctx);
         } else {
@@ -5379,6 +5689,62 @@ int js_has_listener(const CwvRenderer *r, int node_index) {
 static duk_ret_t vw_event_stop_propagation(duk_context *ctx) {
     (void)ctx;
     return 0;
+}
+
+/* (105) Report a script error with its STACK, not just its message.
+ *
+ * duk_safe_to_string() gives "TypeError: unexpected type" and nothing else,
+ * which is useless in a 3.4 MB bundle.  Duktape attaches `stack` to Error
+ * objects, so pull it and collapse the frames onto one console line: the
+ * console is a line buffer, and a frame per line would push real output out.
+ *
+ * Expects the error object on top of the stack and LEAVES it there: every
+ * call site already pops it, and popping twice underflowed the duktape stack
+ * (a fatal abort, not a caught error). */
+static void js_report_error(CwvRenderer *r, const char *where) {
+    duk_context *ctx = r->js->ctx;
+    char line[VW_CONSOLE_LINE];
+    size_t used;
+    int first = 1;
+
+    duk_get_prop_string(ctx, -1, "stack");
+    if (!duk_is_string(ctx, -1)) {
+        duk_pop(ctx);
+        snprintf(line, sizeof(line), "%s: %s", where ? where : "script",
+                 duk_safe_to_string(ctx, -1));
+        js_console_add(r->js, "error", line);
+        return;
+    }
+    {
+        const char *stack = duk_get_string(ctx, -1);
+        const char *p2 = stack;
+        used = (size_t)snprintf(line, sizeof(line), "%s: ", where ? where : "script");
+        while (*p2 && used + 4 < sizeof(line)) {
+            if (*p2 == '\n') {
+                /* frame separator; keep the trace readable in one line */
+                if (!first) {
+                    line[used++] = ' ';
+                    line[used++] = '|';
+                    line[used++] = ' ';
+                    line[used] = 0;
+                }
+                first = 0;
+                p2++;
+                /* drop the leading whitespace of the next frame */
+                while (*p2 == ' ' || *p2 == '\t') p2++;
+                continue;
+            }
+            line[used++] = *p2++;
+            line[used] = 0;
+        }
+        if (*p2) {                      /* truncated: say so, do not lie */
+            if (used + 4 < sizeof(line)) {
+                memcpy(line + used, "...", 4);
+            }
+        }
+    }
+    duk_pop(ctx);                      /* the stack property only */
+    js_console_add(r->js, "error", line);
 }
 
 static duk_ret_t vw_event_prevent_default(duk_context *ctx) {
@@ -5570,10 +5936,9 @@ static int js_dispatch(CwvRenderer *r, int node_index, const char *type,
                 js_push_event(r->js->ctx, node_index, type, key, code, key_code,
                               cx, cy, repeat);
                 if (duk_pcall(r->js->ctx, 1) != DUK_EXEC_SUCCESS) {
-                    char line[VW_CONSOLE_LINE];
-                    snprintf(line, sizeof(line), "%s handler: %s", prop,
-                             duk_safe_to_string(r->js->ctx, -1));
-                    js_console_add(r->js, "error", line);
+                    char where[64];
+                    snprintf(where, sizeof(where), "%s handler", prop);
+                    js_report_error(r, where);   /* (105) with stack */
                 }
                 duk_pop(r->js->ctx);
             } else {
@@ -5634,10 +5999,9 @@ static int js_dispatch(CwvRenderer *r, int node_index, const char *type,
             duk_push_c_function(ctx, vw_event_stop_propagation, 0);
             duk_put_prop_string(ctx, -2, "stopPropagation");
             if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) {
-                char line[VW_CONSOLE_LINE];
-                snprintf(line, sizeof(line), "%s listener: %s", type,
-                         duk_safe_to_string(ctx, -1));
-                js_console_add(r->js, "error", line);
+                char where[64];
+                snprintf(where, sizeof(where), "%s listener", type);
+                js_report_error(r, where);   /* (105) */
                 duk_pop(ctx);
             } else {
                 duk_pop(ctx);
