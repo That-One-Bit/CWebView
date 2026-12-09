@@ -1,3 +1,34 @@
+## 2026-11-27 - dynamic scripts, parentNode, and the first frame timing
+
+The game now allocates and clears its own 800x600 canvas, and the harness can
+measure the frame loop instead of guessing at it.
+
+- **Runtime `<script src>` loads and runs (107).** GameMaker loads its sound
+  data by creating a script element, setting src, appending it and waiting for
+  `onload`. appendChild now loads, runs and fires the callback, and fires
+  `onerror` when the file is missing. Before this the asset loader waited
+  forever.
+- **`insertBefore` (107).** Same placement as appendChild; sibling order inside
+  a container is not modelled yet, and the comment says so.
+- **`parentNode` / `nextSibling` / `previousSibling` (107).** The flat node
+  array keeps nesting as `depth`, so the parent is the nearest earlier box one
+  level up, exactly as the parser emitted it. The runtime walks up from an
+  element to insert dialogs and overlays.
+- **`setAttribute("id"/"class")` now stored (107).** An element created at
+  runtime was invisible to `getElementById` because its id was never recorded.
+- **`document.head` falls back to body (107)** when the page has no head node.
+- **Boot harness measures (107).** It drives `update()` + `draw()` like a real
+  frame loop (the loader advances on timers, so draw alone left it stalled),
+  reports page load time, per-frame game time and renderer time separately,
+  counts page nodes, and dumps the first painted canvas to a PPM for inspection.
+- **Measured on this desktop (x86, stub renderer):** page load 2.52 s for the
+  fixture (parse + 3.4 MB script + asset decode); 600 frames of update+draw at
+  0.38 ms/frame, split 0.36 ms game (update) and 0.02 ms renderer (draw). The
+  canvas is allocated and cleared but still solid black: the game has not
+  reached its first real frame, so these are loader-state numbers, not gameplay
+  numbers, and the stub renderer says nothing about Vita or Wii GPU cost.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-27 - appendChild, Image, and the game's asset loader
 
 The GameMaker runtime now gets past element creation and starts loading its own

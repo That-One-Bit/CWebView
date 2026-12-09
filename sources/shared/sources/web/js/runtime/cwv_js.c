@@ -101,6 +101,8 @@ extern void resolve_url(const char *base, const char *ref, char *out, size_t cap
 
 /* (105) defined with the event helpers, used by the script loader above it */
 static void js_report_error(CwvRenderer *r, const char *where);
+/* (107) defined with the script loader; appendChild runs a dynamic <script> */
+static int  js_run_source(CwvRenderer *r, const char *source, const char *origin);
 #define VW_MAX_TIMERS      16
 #define VW_MAX_RAF         8     /* (97) rAF callbacks per frame */
 #define VW_MAX_LISTENERS  128
@@ -3438,6 +3440,28 @@ static duk_ret_t js_prop_canvas_height_set(duk_context *ctx) {
  * how the GameMaker runtime sizes its canvases - threw.  Attributes are
  * stored on the node so they survive and are readable back; they do not
  * re-run CSS (that is a separate, larger piece of work). */
+/* (107) Call obj[name] if it is a function.  `obj_idx` is a stack index.
+ * Used for the load/error callbacks a dynamically inserted element fires. */
+static void js_call_handler(CwvRenderer *r, int obj_idx, const char *name) {
+    duk_context *ctx = r->js->ctx;
+    duk_dup(ctx, obj_idx);
+    duk_get_prop_string(ctx, -1, name);
+    if (duk_is_function(ctx, -1)) {
+        duk_dup(ctx, -2);                  /* this = the element */
+        if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) {
+            char where[64];
+            snprintf(where, sizeof(where), "%s handler", name);
+            js_report_error(r, where);
+            duk_pop(ctx);
+        } else {
+            duk_pop(ctx);
+        }
+    } else {
+        duk_pop(ctx);
+    }
+    duk_pop(ctx);
+}
+
 /* (106) appendChild / removeChild.
  *
  * The node array is paint order and layout is computed at parse time, so
@@ -3527,6 +3551,56 @@ static duk_ret_t js_image_ctor(duk_context *ctx) {
     return 1;
 }
 
+/* (107) parentNode / nextSibling / previousSibling.
+ *
+ * The flat node array keeps nesting as a `depth` number, not parent pointers,
+ * so the parent is the nearest earlier box one level up - which is exactly how
+ * the parser emitted it.  A runtime that walks up from an element to insert a
+ * dialog or overlay needs this.  Siblings are resolved within the same parent. */
+static duk_ret_t js_el_parent_node(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    int i;
+    if (r && idx >= 0 && idx < r->node_count) {
+        int depth = r->nodes[idx].depth;
+        for (i = idx - 1; i >= 0; i--) {
+            if (r->nodes[i].is_box && r->nodes[i].depth == depth - 1) {
+                js_push_element(ctx, i);
+                return 1;
+            }
+        }
+        /* top-level element: its parent is the document body */
+        duk_push_global_object(ctx);
+        duk_get_prop_string(ctx, -1, "document");
+        duk_get_prop_string(ctx, -1, "body");
+        duk_remove(ctx, -3);
+        duk_remove(ctx, -2);
+        return 1;
+    }
+    duk_push_null(ctx);
+    return 1;
+}
+
+static duk_ret_t js_el_sibling(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    const char *which = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "";
+    int step = (which && which[0] == 'p') ? -1 : 1;
+    int i;
+    if (r && idx >= 0 && idx < r->node_count) {
+        int depth = r->nodes[idx].depth;
+        for (i = idx + step; i >= 0 && i < r->node_count; i += step) {
+            if (r->nodes[i].depth < depth) break;      /* left the parent */
+            if (r->nodes[i].is_box && r->nodes[i].depth == depth) {
+                js_push_element(ctx, i);
+                return 1;
+            }
+        }
+    }
+    duk_push_null(ctx);
+    return 1;
+}
+
 static duk_ret_t js_el_append_child(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int parent_idx = js_this_element(ctx);
@@ -3558,9 +3632,38 @@ static duk_ret_t js_el_append_child(duk_context *ctx) {
             c->x = 0.0f;
             c->y = 0.0f;
         }
+
+        /* (107) A <script src> appended at runtime is how the GameMaker
+         * runtime loads its sound data: it sets src, appends, and waits for
+         * onload to count the asset as done.  Without this the loader waits
+         * forever.  Load, run, then fire the callback. */
+        if (!strcmp(c->tag, "script") && c->src[0]) {
+            char url[1200];
+            unsigned char *data = NULL;
+            size_t size = 0;
+            char origin[128];
+            resolve_url(r->base_url, c->src, url, sizeof(url));
+            snprintf(origin, sizeof(origin), "<script %.80s>", c->src);
+            if (load_resource(r, url, &data, &size) == 0 && data) {
+                data[size] = 0;
+                js_run_source(r, (const char *)data, origin);
+                free(data);
+                js_call_handler(r, 0, "onload");
+            } else {
+                js_call_handler(r, 0, "onerror");
+            }
+        }
     }
     duk_dup(ctx, 0);           /* appendChild returns the child */
     return 1;
+}
+
+/* (107) insertBefore(newNode, refNode).  The flat node array carries paint
+ * order, not sibling order, so this places the node the same way appendChild
+ * does (un-detach + give it a box).  Sibling order inside a container is not
+ * modelled yet; a game's loader only needs the element to exist and paint. */
+static duk_ret_t js_el_insert_before(duk_context *ctx) {
+    return js_el_append_child(ctx);
 }
 
 static duk_ret_t js_el_remove_child(duk_context *ctx) {
@@ -3589,6 +3692,13 @@ static duk_ret_t js_el_set_attribute(duk_context *ctx) {
             n->canvas_dirty = 1;
         } else if (!strcmp(name, "src")) {
             snprintf(n->src, sizeof(n->src), "%s", value ? value : "");
+        } else if (!strcmp(name, "id")) {
+            /* (107) an element created at runtime is found by id: the runtime
+             * sets ids and then looks them up, and an unstored id made
+             * getElementById return null. */
+            snprintf(n->id, sizeof(n->id), "%s", value ? value : "");
+        } else if (!strcmp(name, "class")) {
+            snprintf(n->cls, sizeof(n->cls), "%s", value ? value : "");
         }
     }
     return 0;
@@ -4868,6 +4978,7 @@ static const JsFn JS_ELEMENT_METHODS[] = {
     { "getContext",          js_el_get_context },
     { "getBoundingClientRect", js_el_get_bounding_client_rect },
     { "appendChild",         js_el_append_child },
+    { "insertBefore",        js_el_insert_before },
     { "removeChild",         js_el_remove_child },
     { "setAttribute",        js_el_set_attribute },
     { "getAttribute",        js_el_get_attribute },
@@ -5254,6 +5365,15 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     JS_DEF_ACCESSOR("width",       js_prop_canvas_width_get, js_prop_canvas_width_set);
     JS_DEF_ACCESSOR("height",      js_prop_canvas_height_get, js_prop_canvas_height_set);
 #undef JS_DEF_ACCESSOR
+    duk_push_string(ctx, "parentNode");       /* (107) getter-only */
+    duk_push_c_function(ctx, js_el_parent_node, 0);
+    duk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_SET_CONFIGURABLE);
+    duk_push_string(ctx, "nextSibling");
+    duk_push_c_function(ctx, js_el_sibling, 0);
+    duk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_SET_CONFIGURABLE);
+    duk_push_string(ctx, "previousSibling");
+    duk_push_c_function(ctx, js_el_sibling, 0);
+    duk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_SET_CONFIGURABLE);
     duk_push_string(ctx, "naturalWidth");     /* (106) getter-only */
     duk_push_c_function(ctx, js_img_natural_get, 0);
     duk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_SET_CONFIGURABLE);
@@ -5729,6 +5849,9 @@ void js_harvest_and_run(CwvRenderer *r) {
         duk_push_global_object(r->js->ctx);
         duk_get_prop_string(r->js->ctx, -1, "document");
         if (body_idx < 0 && r->node_count > 0) body_idx = 0;  /* flat model fallback */
+        /* (107) pages often have no explicit <head> node here; the runtime
+         * appends to document.head, and an undefined head threw. */
+        if (head_idx < 0) head_idx = body_idx;
         if (body_idx >= 0) {
             js_push_element(r->js->ctx, body_idx);
             duk_put_prop_string(r->js->ctx, -2, "body");
