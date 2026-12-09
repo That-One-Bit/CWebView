@@ -1,3 +1,31 @@
+## 2026-11-27 - appendChild, Image, and the game's asset loader
+
+The GameMaker runtime now gets past element creation and starts loading its own
+assets through `new Image()`. The engine's own loader reports 43 assets loaded
+in the boot harness.
+
+- **`appendChild` / `removeChild` (106).** The node array is paint order and
+  layout is computed at parse time, so appendChild clears `detached` and gives
+  the node a box instead of re-flowing the page. A created canvas is fitted to
+  the viewport without distortion, which is the only geometry that makes sense
+  before the game applies CSS. Created nodes are already last in the array, so
+  they paint on top without being moved - moving one would invalidate the node
+  index every JS wrapper holds.
+- **`new Image([w[,h]])` (106).** Creates a detached `img` node.
+- **`img.src` (106).** Loads through the same decoder and cache the `<img>`
+  parser uses, via the new public `cwv_node_load_image()`, then fires `onload`.
+  The load is synchronous, so `onload` runs before the assignment returns.
+- **`naturalWidth` / `naturalHeight` (106).** Read back from the loaded texture.
+- **Boot harness (106).** Now asks `ModKit` directly instead of scanning the
+  console ring buffer (a loading screen pushed the boot lines out and made the
+  harness report a false negative), draws 120 frames because the asset loader is
+  frame-driven, and reports how many game canvases exist and whether any has
+  painted pixels.
+- **Status:** boot, mods (2 active) and console input all verified; one game
+  canvas exists and has not painted yet. The loader finishes its asset list and
+  the next step is finding what it waits on before the first frame.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-27 - mLIFF boots: window/global unification, stack traces, DOM gaps
 
 The GameMaker build now starts, the ModKit loads both mods, and console input

@@ -935,6 +935,23 @@ void *load_image(CwvRenderer *r, const char *url) {
     return t;
 }
 
+/* (106) Load an image into a node from JavaScript (new Image(), img.src).
+ * Resolves the URL like a page would, decodes through the same cache the
+ * <img> parser uses, and stores the texture on the node.  Returns 0 on
+ * success so the caller can fire onload. */
+int cwv_node_load_image(CwvRenderer *r, int idx, const char *url) {
+    char resolved[1200];
+    void *tex;
+    if (!r || idx < 0 || idx >= r->node_count || !url || !*url) return -1;
+    resolve_url(r->base_url, url, resolved, sizeof(resolved));
+    tex = load_image_decode(r, resolved);
+    if (!tex) return -1;
+    r->nodes[idx].image = tex;
+    r->nodes[idx].is_image = 1;
+    snprintf(r->nodes[idx].src, sizeof(r->nodes[idx].src), "%s", resolved);
+    return 0;
+}
+
 /* Fetch + decode one image; the caller owns the cache.  NULL on failure. */
 static void *load_image_decode(CwvRenderer *r, const char *url) {
     unsigned char *data = NULL;

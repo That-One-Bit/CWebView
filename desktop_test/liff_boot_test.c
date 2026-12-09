@@ -43,11 +43,15 @@ int main(void) {
     r = (CwvRenderer *)backend.userdata;
 
     /* a handful of frames: the runtime boots its loader on the first ones */
-    for (frames = 0; frames < 8; frames++) ops->draw(&backend);
+    for (frames = 0; frames < 120; frames++) ops->draw(&backend);  /* loader needs many frames */
 
+    /* The console is a ring buffer: a loading screen pushes the modkit boot
+     * lines out, so ask the object itself rather than scanning old log text. */
+    js_eval(r, "console.log('MODKITPROBE:' + (typeof ModKit) + ':' +"
+               " (window.ModKit && ModKit.list ? ModKit.list().length : -1));");
     console[0] = 0;
     js_console_dump(r, console, sizeof(console));
-    mod_loaded = strstr(console, "[modkit]") != NULL || strstr(console, "ConsoleInput") != NULL;
+    mod_loaded = strstr(console, "MODKITPROBE:object:") != NULL;
 
     js_eval(r, "console.log('PROBE body=' + (typeof document.body) +"
                " ' style=' + (typeof document.body === 'object' && document.body ? typeof document.body.style : 'n/a') +"
@@ -68,6 +72,21 @@ int main(void) {
     got_key = strstr(console, "LIFFPROBE:37") != NULL;
 
     printf("--- boot report ---\n");
+    {
+        int i, canvases = 0, painted = 0;
+        for (i = 0; i < r->node_count; i++) {
+            CwvNode *n = &r->nodes[i];
+            if (!n->is_canvas || n->detached) continue;
+            canvases++;
+            if (n->canvas_pixels) {
+                int px = n->canvas_width * n->canvas_height, k;
+                for (k = 3; k < px * 4; k += 4) {
+                    if (n->canvas_pixels[k]) { painted++; break; }
+                }
+            }
+        }
+        printf("game canvases   : %d (painted: %d)\n", canvases, painted);
+    }
     printf("modkit booted   : %s\n", mod_loaded ? "yes" : "NO");
     printf("console LEFT    : %s\n", got_key ? "arrived as keyCode 37" : "DID NOT ARRIVE");
     printf("--- js console ---\n%s\n", console[0] ? console : "(clean)");

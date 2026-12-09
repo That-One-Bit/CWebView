@@ -601,6 +601,7 @@ void renderer_map_inline_id(CwvRenderer *r, const char *id, int first_child);
  * Resource loading (defined in cwv_backend.c)
  * -------------------------------------------------------------------------- */
 void resolve_url(const char *base, const char *ref, char *out, size_t cap);
+int  cwv_node_load_image(CwvRenderer *r, int idx, const char *url); /* (106) */
 
 /* Load any resource the renderer supports: file:/// inside the VPK, or
  * http(s):// via curl with the ux0: cache (see cwv_backend.c).

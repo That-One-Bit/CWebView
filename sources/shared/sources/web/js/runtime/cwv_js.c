@@ -325,6 +325,19 @@ static int js_this_element(duk_context *ctx) {
     return idx;
 }
 
+/* The node index hidden inside the element passed as argument `arg`, or -1. */
+static int js_this_element_arg(duk_context *ctx, int arg) {
+    int idx = -1;
+    duk_dup(ctx, arg);
+    if (duk_is_object(ctx, -1)) {
+        duk_get_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("idx"));
+        idx = duk_get_int_default(ctx, -1, -1);
+        duk_pop(ctx);
+    }
+    duk_pop(ctx);
+    return idx;
+}
+
 /* From a box node (an element), find the text-run node that visually owns its
  * content: the first following non-box node that has text, before the next
  * element box starts.  The flat node list has no parent pointers, so this is
@@ -3425,6 +3438,141 @@ static duk_ret_t js_prop_canvas_height_set(duk_context *ctx) {
  * how the GameMaker runtime sizes its canvases - threw.  Attributes are
  * stored on the node so they survive and are readable back; they do not
  * re-run CSS (that is a separate, larger piece of work). */
+/* (106) appendChild / removeChild.
+ *
+ * The node array is paint order and layout is computed at parse time, so
+ * appendChild does two things: clear `detached` (the node starts painting
+ * again) and give the node a box.  A created canvas covers the viewport,
+ * which is what a canvas game expects from `document.body.appendChild(canvas)`
+ * and is the only geometry that makes sense before the game sets CSS.
+ *
+ * A created node is already last in the array, so it paints on top without
+ * being moved - which matters, because moving it would invalidate the node
+ * index every JS wrapper is holding. */
+/* (106) new Image() and img.src.
+ *
+ * The runtime builds its texture pages and sprite sheets this way, then waits
+ * for onload.  The engine's image loader is synchronous, so src= loads the
+ * texture immediately and fires onload before the assignment returns - the
+ * callback still runs, which is what the caller depends on. */
+static duk_ret_t js_img_src_get(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    if (r && idx >= 0 && idx < r->node_count) {
+        duk_push_string(ctx, r->nodes[idx].src);
+        return 1;
+    }
+    duk_push_string(ctx, "");
+    return 1;
+}
+
+static duk_ret_t js_img_src_set(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    const char *url = duk_safe_to_string(ctx, 0);
+    if (r && idx >= 0 && idx < r->node_count && url && *url) {
+        if (cwv_node_load_image(r, idx, url) == 0) {
+            /* this.onload, if the caller installed one */
+            duk_push_this(ctx);
+            duk_get_prop_string(ctx, -1, "onload");
+            if (duk_is_function(ctx, -1)) {
+                duk_push_this(ctx);
+                if (duk_pcall(ctx, 1) != DUK_EXEC_SUCCESS) {
+                    js_report_error(r, "img.onload");
+                    duk_pop(ctx);
+                } else {
+                    duk_pop(ctx);
+                }
+            } else {
+                duk_pop(ctx);
+            }
+            duk_pop(ctx);
+        }
+    }
+    return 0;
+}
+
+static duk_ret_t js_img_natural_get(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx = js_this_element(ctx);
+    const char *which = duk_is_string(ctx, 0) ? duk_get_string(ctx, 0) : "";
+    int value = 0;
+    if (r && idx >= 0 && idx < r->node_count && r->nodes[idx].image) {
+        value = (which && which[0] == 'h') ? cwv_tex_height(r->nodes[idx].image)
+                                           : cwv_tex_width(r->nodes[idx].image);
+    }
+    duk_push_int(ctx, value);
+    return 1;
+}
+
+/* new Image([w[, h]]) - a detached <img> node with a working src */
+static duk_ret_t js_image_ctor(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int idx;
+    CwvNode *n;
+    if (!r || r->node_count >= VW_MAX_NODES) { duk_push_null(ctx); return 1; }
+    idx = r->node_count++;
+    n = &r->nodes[idx];
+    memset(n, 0, sizeof(*n));
+    snprintf(n->tag, sizeof(n->tag), "img");
+    n->detached = 1;
+    n->is_image = 1;
+    n->font_size = 16.0f;
+    n->color = 0xFF000000u;
+    if (duk_get_top(ctx) > 0 && duk_is_number(ctx, 0))
+        n->w = (float)duk_get_number(ctx, 0);
+    if (duk_get_top(ctx) > 1 && duk_is_number(ctx, 1))
+        n->h = (float)duk_get_number(ctx, 1);
+    js_push_element(ctx, idx);
+    return 1;
+}
+
+static duk_ret_t js_el_append_child(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int parent_idx = js_this_element(ctx);
+    int child_idx = js_this_element_arg(ctx, 0);
+    if (!r || parent_idx < 0 || parent_idx >= r->node_count ||
+        child_idx < 0 || child_idx >= r->node_count) {
+        duk_push_null(ctx);
+        return 1;
+    }
+    {
+        CwvNode *parent = &r->nodes[parent_idx];
+        CwvNode *c = &r->nodes[child_idx];
+        c->detached = 0;
+        c->depth = parent->depth + 1;
+        if (c->is_canvas) {
+            float vw = (float)r->width;
+            float vh = (float)r->height;
+            float cw = (float)(c->canvas_width > 0 ? c->canvas_width : 1);
+            float ch = (float)(c->canvas_height > 0 ? c->canvas_height : 1);
+            /* fit the canvas to the viewport without distorting it */
+            float scale = 1.0f;
+            if (cw > vw) scale = vw / cw;
+            if (ch * scale > vh) scale = vh / ch;
+            c->x = (vw - cw * scale) * 0.5f;
+            c->y = (vh - ch * scale) * 0.5f;
+            c->w = cw * scale;
+            c->h = ch * scale;
+        } else {
+            c->x = 0.0f;
+            c->y = 0.0f;
+        }
+    }
+    duk_dup(ctx, 0);           /* appendChild returns the child */
+    return 1;
+}
+
+static duk_ret_t js_el_remove_child(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int child_idx = js_this_element_arg(ctx, 0);
+    if (r && child_idx >= 0 && child_idx < r->node_count) {
+        r->nodes[child_idx].detached = 1;   /* stop painting; slot is reused */
+    }
+    duk_dup(ctx, 0);
+    return 1;
+}
+
 static duk_ret_t js_el_set_attribute(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
@@ -4719,6 +4867,8 @@ static const JsFn JS_ELEMENT_METHODS[] = {
     { "matches",             js_el_matches },
     { "getContext",          js_el_get_context },
     { "getBoundingClientRect", js_el_get_bounding_client_rect },
+    { "appendChild",         js_el_append_child },
+    { "removeChild",         js_el_remove_child },
     { "setAttribute",        js_el_set_attribute },
     { "getAttribute",        js_el_get_attribute },
     { "removeAttribute",     js_el_remove_attribute },
@@ -4876,6 +5026,8 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_global_string(ctx, "confirm");
     duk_push_c_function(ctx, js_prompt, DUK_VARARGS);
     duk_put_global_string(ctx, "prompt");
+    duk_push_c_function(ctx, js_image_ctor, DUK_VARARGS);
+    duk_put_global_string(ctx, "Image");
 
     n = sizeof(JS_DOCUMENT_METHODS) / sizeof(JS_DOCUMENT_METHODS[0]);
     { size_t i;
@@ -5098,9 +5250,16 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     JS_DEF_ACCESSOR("value",       js_prop_value_get, js_prop_value_set);
     JS_DEF_ACCESSOR("className",  js_prop_class_get, js_prop_class_set);
     JS_DEF_ACCESSOR("hidden",      js_prop_hidden_get, js_prop_hidden_set);
+    JS_DEF_ACCESSOR("src",         js_img_src_get, js_img_src_set);
     JS_DEF_ACCESSOR("width",       js_prop_canvas_width_get, js_prop_canvas_width_set);
     JS_DEF_ACCESSOR("height",      js_prop_canvas_height_get, js_prop_canvas_height_set);
 #undef JS_DEF_ACCESSOR
+    duk_push_string(ctx, "naturalWidth");     /* (106) getter-only */
+    duk_push_c_function(ctx, js_img_natural_get, 0);
+    duk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_SET_CONFIGURABLE);
+    duk_push_string(ctx, "naturalHeight");
+    duk_push_c_function(ctx, js_img_natural_get, 0);
+    duk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_SET_CONFIGURABLE);
     duk_push_string(ctx, "style");            /* getter-only: reading        */
     duk_push_c_function(ctx, js_prop_style_get, 0);   /* el.style builds it  */
     duk_def_prop(ctx, -3, DUK_DEFPROP_HAVE_GETTER | DUK_DEFPROP_SET_CONFIGURABLE);
