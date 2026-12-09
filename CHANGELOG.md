@@ -1,3 +1,32 @@
+## 2026-11-27 - The loader finishes: element identity and the main loop
+
+mLIFF now reaches its own "Entering main loop..." with every asset loaded. Two
+engine bugs were behind it, and both were general, not game-specific.
+
+- **One JS wrapper per element (110).** Wrappers were rebuilt on every lookup,
+  so `img.onload = fn` set a property on a throwaway object and the handler was
+  gone by the time the load completed. A browser has one object per element for
+  its whole life and code depends on it. Wrappers are now cached in
+  `__vw_elems` by node index, so properties, handlers and identity persist.
+  This alone moved the loader from `total=18 done=0` to `done=18`.
+- **`HTMLImageElement` and friends exist (110).** `x instanceof
+  HTMLImageElement` threw a ReferenceError. HTMLElement, Element, Node,
+  HTMLImageElement, HTMLCanvasElement, HTMLVideoElement, HTMLAudioElement,
+  HTMLDivElement, HTMLScriptElement and HTMLBodyElement are now constructors
+  whose `.prototype` is the shared element prototype, so instanceof answers
+  true for elements. The limitation is real and noted in the source: canvas and
+  img are indistinguishable to that test.
+- **`js_canvas_op_count()` (110)** counts canvas drawing calls, because "renders
+  nothing" and "never calls a drawing API" look identical on screen.
+- **Verified:** `Entering main loop...`, 18/18 assets, ModKit with 2 mods,
+  console LEFT arriving as keyCode 37, page load 1.84 s, 0.77 ms game update and
+  0.03 ms draw per frame. All 33 gates green.
+- **Still black:** the game is in its main loop and issues only ~19 canvas draw
+  calls in total, none per frame, so it is not reaching its 2D draw path. WebGL
+  is correctly refused (four context names tried, all logged) and `_xo` stays
+  null, so the 2D fallback is what to trace next.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-11-27 - Load events fire on the next tick, like a browser
 
 A correctness fix that matters far beyond this game: the engine fired image load

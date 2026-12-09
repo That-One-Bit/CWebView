@@ -99,6 +99,11 @@ extern void resolve_url(const char *base, const char *ref, char *out, size_t cap
 #define VW_MAX_CONSOLE_LINES 64    /* console ring buffer lines */
 #define VW_CONSOLE_LINE   256
 
+/* (110) Count of canvas drawing calls, for diagnostics: "renders nothing" and
+ * "never calls a drawing API" look identical on screen. */
+unsigned long g_cwv_canvas_ops = 0;
+unsigned long js_canvas_op_count(void) { return g_cwv_canvas_ops; }
+
 /* (105) defined with the event helpers, used by the script loader above it */
 static void js_report_error(CwvRenderer *r, const char *where);
 /* (107) defined with the script loader; appendChild runs a dynamic <script> */
@@ -315,11 +320,47 @@ static duk_ret_t js_console_error(duk_context *ctx) { return js_console_generic(
  * carrying a hidden "idx" property; its prototype (built once at init from
  * JS_ELEMENT_METHODS[]) provides all the element methods, so elements are
  * cheap to create and garbage-collect like any other JS object. */
+/* (110) Constructor stub for the HTML*Element globals: instances are never
+ * built from JS, the name only has to exist for instanceof and typeof. */
+static duk_ret_t js_element_ctor_stub(duk_context *ctx) {
+    duk_push_this(ctx);
+    return 1;
+}
+
 static void js_push_element(duk_context *ctx, int node_index) {
     if (node_index < 0) {
         duk_push_null(ctx);
         return;
     }
+    /* (110) ONE wrapper per node, cached in __vw_elems.
+     *
+     * Wrappers used to be rebuilt on every lookup, so `img.onload = fn` set a
+     * property on a throwaway object: the handler was gone by the time the
+     * load completed, and the game's asset counter never moved.  In a browser
+     * an element IS one object for its whole life, and code relies on it. */
+    duk_get_global_string(ctx, "__vw_elems");
+    if (duk_is_array(ctx, -1)) {
+        duk_get_prop_index(ctx, -1, (duk_uarridx_t)node_index);
+        if (duk_is_object(ctx, -1)) {
+            duk_remove(ctx, -2);              /* [cached] */
+            return;
+        }
+        duk_pop(ctx);                          /* [arr] */
+        {
+            duk_push_object(ctx);              /* [arr, obj] */
+            duk_push_int(ctx, node_index);
+            duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("idx"));
+            duk_push_global_stash(ctx);
+            duk_get_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("element_proto"));
+            duk_remove(ctx, -2);               /* [arr, obj, proto] */
+            duk_set_prototype(ctx, -2);        /* [arr, obj] */
+            duk_dup(ctx, -1);
+            duk_put_prop_index(ctx, -3, (duk_uarridx_t)node_index);
+            duk_remove(ctx, -2);               /* [obj] */
+        }
+        return;
+    }
+    duk_pop(ctx);
     /* Build the wrapper FIRST so it sits below the prototype on the stack.
        duk_set_prototype(idx) takes the prototype from the STACK TOP and
        applies it to the value at `idx`, popping the prototype - so the
@@ -2304,7 +2345,8 @@ static duk_ret_t js_canvas_draw_text(duk_context *ctx, int outline) {
     n->canvas_dirty = 1;
     return 0;
 }
-static duk_ret_t js_canvas_fill_text(duk_context *ctx) { return js_canvas_draw_text(ctx, 0); }
+static duk_ret_t js_canvas_fill_text(duk_context *ctx) {
+    g_cwv_canvas_ops++; return js_canvas_draw_text(ctx, 0); }
 static duk_ret_t js_canvas_stroke_text(duk_context *ctx) { return js_canvas_draw_text(ctx, 1); }
 
 static duk_ret_t js_canvas_create_linear_gradient(duk_context *ctx) {
@@ -2343,6 +2385,7 @@ static duk_ret_t js_canvas_create_radial_gradient(duk_context *ctx) {
  * the previous implementation always paired crossings, which behaved
  * like evenodd regardless of the requested rule. */
 static duk_ret_t js_canvas_fill(duk_context *ctx) {
+    g_cwv_canvas_ops++;
     js_canvas_load_comp(ctx);
     js_canvas_load_shadow(ctx);
     js_canvas_load_filter(ctx);
@@ -2431,6 +2474,7 @@ static duk_ret_t js_canvas_fill(duk_context *ctx) {
 }
 
 static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
+    g_cwv_canvas_ops++;
     js_canvas_load_comp(ctx);
     js_canvas_load_shadow(ctx);
     js_canvas_load_filter(ctx);
@@ -2592,6 +2636,7 @@ static void js_canvas_clear_path(CwvNode *n) {
 }
 
 static duk_ret_t js_canvas_clear_rect(duk_context *ctx) {
+    g_cwv_canvas_ops++;
     CwvNode *n = js_canvas_node(ctx, NULL);
     int old_count, old_has;
     CwvCanvasPathPoint *old_points = NULL;
@@ -2626,6 +2671,7 @@ static duk_ret_t js_canvas_clear_rect(duk_context *ctx) {
  * backing store used by all other Canvas operations; this keeps subsequent
  * fills/strokes correctly layered above the image. */
 static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
+    g_cwv_canvas_ops++;
     js_canvas_load_comp(ctx);
     js_canvas_load_shadow(ctx);
     js_canvas_load_filter(ctx);
@@ -3531,6 +3577,11 @@ static duk_ret_t js_img_src_set(duk_context *ctx) {
                 snprintf(r->js->img_pending_type[slot],
                          sizeof(r->js->img_pending_type[slot]), "onerror");
                 r->js->img_pending_count++;
+                if (r->js) {   /* (110) a silent image failure stalls a loader */
+                    char note[VW_CONSOLE_LINE];
+                    snprintf(note, sizeof(note), "img FAILED: %.180s", url);
+                    js_console_add(r->js, "hint", note);
+                }
             }
         } else if (room) {
             /* (109) <audio>/<video>/<source>: the loader only needs to know
@@ -5417,6 +5468,8 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_put_global_string(ctx, "__vw_timers");
     duk_push_object(ctx);
     duk_put_global_string(ctx, "__vw_events");
+    duk_push_array(ctx);                       /* (110) element wrapper cache */
+    duk_put_global_string(ctx, "__vw_elems");
     duk_push_object(ctx);                 /* (97) requestAnimationFrame store */
     duk_put_global_string(ctx, "__vw_raf");
 
@@ -5466,6 +5519,31 @@ static void js_install_api(duk_context *ctx, CwvRenderer *r) {
     duk_swap(ctx, -2, -1);
     duk_put_prop_string(ctx, -2, DUK_HIDDEN_SYMBOL("element_proto"));
     duk_pop(ctx);
+
+    /* (110) HTML*Element constructors.
+     *
+     * `x instanceof HTMLImageElement` is common feature detection and threw a
+     * ReferenceError when the name did not exist.  Every wrapper shares
+     * element_proto, so pointing each constructor's .prototype at it makes
+     * instanceof answer true for elements, which is the useful answer here.
+     * Canvas and img are indistinguishable to this test; code that relies on
+     * the difference would need per-tag prototypes. */
+    {
+        static const char *const k_elem_ctors[] = {
+            "HTMLElement", "Element", "Node", "HTMLImageElement",
+            "HTMLCanvasElement", "HTMLVideoElement", "HTMLAudioElement",
+            "HTMLDivElement", "HTMLScriptElement", "HTMLBodyElement"
+        };
+        size_t i;
+        for (i = 0; i < sizeof(k_elem_ctors) / sizeof(k_elem_ctors[0]); i++) {
+            duk_push_c_function(ctx, js_element_ctor_stub, DUK_VARARGS);
+            duk_push_global_stash(ctx);
+            duk_get_prop_string(ctx, -1, DUK_HIDDEN_SYMBOL("element_proto"));
+            duk_remove(ctx, -2);
+            duk_put_prop_string(ctx, -2, "prototype");
+            duk_put_global_string(ctx, k_elem_ctors[i]);
+        }
+    }
 
     js_stash_renderer(ctx, r);
 }

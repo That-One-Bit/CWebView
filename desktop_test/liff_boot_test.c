@@ -190,6 +190,7 @@ int main(void) {
                    p2 ? p2 + 15 : "?");
         }
         printf("canvas changes   : %s\n", h1 == h2 ? "NO (nothing drawn)" : "yes");
+        printf("canvas draw calls: %lu total\n", js_canvas_op_count());
     {
         int raf_pending = 0, timers_pending = 0;
         raf_pending = js_pending_raf(r);
@@ -207,6 +208,24 @@ int main(void) {
     printf("frames           : 240 paced update+draw (%d/%d ok)\n", g_updates, g_draws);
     {
         int i, canvases = 0, painted = 0;
+        /* (110) per-canvas colour count: the game owns several canvases and
+         * only one of them is the visible frame. */
+        for (i = 0; i < r->node_count && i < 60; i++) {
+            CwvNode *n = &r->nodes[i];
+            int px, k, colours = 0;
+            unsigned c0 = 0xFFFFFFFFu, c1 = 0xFFFFFFFFu, c2 = 0xFFFFFFFFu;
+            if (!n->is_canvas || !n->canvas_pixels) continue;
+            px = n->canvas_width * n->canvas_height;
+            for (k = 0; k < px; k++) {
+                unsigned v = ((unsigned)n->canvas_pixels[k*4] << 16) |
+                             ((unsigned)n->canvas_pixels[k*4+1] << 8) |
+                              (unsigned)n->canvas_pixels[k*4+2];
+                if (v != c0) { if (v != c1) { if (v != c2) { colours++; if (colours > 2) break; c2 = v; } else c1 = v; } else c0 = v; }
+            }
+            printf("  canvas[%d] %dx%d detached=%d colours=%s\n", i,
+                   n->canvas_width, n->canvas_height, n->detached,
+                   colours > 2 ? "many" : "flat");
+        }
         for (i = 0; i < r->node_count; i++) {
             CwvNode *n = &r->nodes[i];
             if (!n->is_canvas || n->detached) continue;
