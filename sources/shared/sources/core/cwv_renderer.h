@@ -659,6 +659,9 @@ int  js_is_active(const CwvRenderer *r);            /* JS engine exists? */
 int  js_pending_raf(const CwvRenderer *r);       /* (108) rAF callbacks due */
 int  js_pending_timers(const CwvRenderer *r);    /* (108) timers outstanding */
 unsigned long js_canvas_op_count(void);          /* (110) canvas draw calls */
+extern int g_cwv_last_canvas_node;                /* (114) last draw target */
+extern unsigned long g_cwv_ops_rect, g_cwv_ops_image, g_cwv_ops_text,
+                     g_cwv_ops_fill, g_cwv_ops_clear;   /* (114) per-op */
 void js_harvest_and_run(CwvRenderer *r);            /* after parse_html() */
 void js_tick(CwvRenderer *r);                        /* timers, once/frame */
 int  js_eval(CwvRenderer *r, const char *javascript);/* run source now */

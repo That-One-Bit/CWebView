@@ -1,3 +1,26 @@
+## 2026-12-09 - Where the black frame comes from
+
+Diagnostics for the remaining mLIFF problem, plus the answer to "is anything
+being drawn at all".
+
+- **The drawing lands on the right canvas (114).** `g_cwv_last_canvas_node`
+  records the node the last resolved 2D context belonged to; it is node 1, the
+  visible 800x600 canvas, so this is not a compositing mistake.
+- **The op mix (114).** Over a harness run: 2474 canvas calls, of which 1485
+  fillRect, 494 drawImage, 494 fill, 1 fillText, 0 clearRect. So the game is
+  drawing, and it is blitting, not just clearing.
+- **What it blits (114).** The first drawImage calls are `drawImage(surface, 0,
+  0)` from an 800x600 canvas: GameMaker composites its surface onto the screen
+  once per frame. That accounts for almost every drawImage call, which means
+  texture-page blits into the surface are the thing that is not happening.
+- **Every canvas is opaque black (114).** The visible canvas and both 800x600
+  surfaces read centre pixel 0,0,0,255, so the surface is filled black and then
+  copied. The scene never reaches the surface.
+- New probes kept in the engine because they answer a recurring question: last
+  draw target, per-op counters, and a hint when a drawImage source has no
+  bitmap (no misses were seen, so sources are valid).
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-12-09 - Timers on a wall clock: mLIFF's frame pump runs
 
 The frame loop was dying one frame after the main loop started, and the cause

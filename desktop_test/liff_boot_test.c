@@ -197,7 +197,11 @@ int main(void) {
                    p2 ? p2 + 15 : "?");
         }
         printf("canvas changes   : %s\n", h1 == h2 ? "NO (nothing drawn)" : "yes");
-        printf("canvas draw calls: %lu total\n", js_canvas_op_count());
+        printf("canvas draw calls: %lu total, last target node %d\n"
+               "  rect=%lu image=%lu text=%lu fill=%lu clear=%lu\n",
+               js_canvas_op_count(), g_cwv_last_canvas_node,
+               g_cwv_ops_rect, g_cwv_ops_image, g_cwv_ops_text,
+               g_cwv_ops_fill, g_cwv_ops_clear);
     {
         int raf_pending = 0, timers_pending = 0;
         raf_pending = js_pending_raf(r);
@@ -229,9 +233,15 @@ int main(void) {
                               (unsigned)n->canvas_pixels[k*4+2];
                 if (v != c0) { if (v != c1) { if (v != c2) { colours++; if (colours > 2) break; c2 = v; } else c1 = v; } else c0 = v; }
             }
-            printf("  canvas[%d] %dx%d detached=%d colours=%s\n", i,
-                   n->canvas_width, n->canvas_height, n->detached,
-                   colours > 2 ? "many" : "flat");
+            {
+                int mid = ((n->canvas_height / 2) * n->canvas_width +
+                           n->canvas_width / 2) * 4;
+                printf("  canvas[%d] %dx%d detached=%d colours=%s centre=%d,%d,%d,%d\n",
+                       i, n->canvas_width, n->canvas_height, n->detached,
+                       colours > 2 ? "many" : "flat",
+                       n->canvas_pixels[mid], n->canvas_pixels[mid + 1],
+                       n->canvas_pixels[mid + 2], n->canvas_pixels[mid + 3]);
+            }
         }
         for (i = 0; i < r->node_count; i++) {
             CwvNode *n = &r->nodes[i];

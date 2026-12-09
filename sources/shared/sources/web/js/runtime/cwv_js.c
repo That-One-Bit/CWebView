@@ -1315,12 +1315,24 @@ static void js_canvas_path_restore(CwvNode *n,
     n->canvas_path_start_x = start_x; n->canvas_path_start_y = start_y;
 }
 
+/* (114) Which canvas the drawing calls actually land on.  "The frame is
+ * black" splits into two very different problems: nothing is drawn, or it is
+ * drawn onto a canvas that is not the one on screen.  This records the target
+ * of the most recent resolved drawing context so the second case is visible. */
+int g_cwv_last_canvas_node = -1;
+static int g_cwv_drawimage_warn = 0;   /* (114) first few misses only */
+/* (114) Per-op counters: a screen made only of fills and clears is a very
+ * different bug from one whose sprites are blitted but invisible. */
+unsigned long g_cwv_ops_rect = 0, g_cwv_ops_image = 0, g_cwv_ops_text = 0,
+              g_cwv_ops_fill = 0, g_cwv_ops_clear = 0;
+
 static CwvNode *js_canvas_node(duk_context *ctx, CwvRenderer **renderer) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_canvas_context_index(ctx);
     if (renderer) *renderer = r;
     if (!r || idx < 0 || idx >= r->node_count || !r->nodes[idx].is_canvas ||
         !cwv_canvas_enabled() || !js_canvas_ensure(&r->nodes[idx])) return NULL;
+    g_cwv_last_canvas_node = idx;
     return &r->nodes[idx];
 }
 
@@ -2363,7 +2375,8 @@ static duk_ret_t js_canvas_draw_text(duk_context *ctx, int outline) {
     return 0;
 }
 static duk_ret_t js_canvas_fill_text(duk_context *ctx) {
-    g_cwv_canvas_ops++; return js_canvas_draw_text(ctx, 0); }
+    g_cwv_canvas_ops++;
+    g_cwv_ops_text++; return js_canvas_draw_text(ctx, 0); }
 static duk_ret_t js_canvas_stroke_text(duk_context *ctx) { return js_canvas_draw_text(ctx, 1); }
 
 static duk_ret_t js_canvas_create_linear_gradient(duk_context *ctx) {
@@ -2403,6 +2416,7 @@ static duk_ret_t js_canvas_create_radial_gradient(duk_context *ctx) {
  * like evenodd regardless of the requested rule. */
 static duk_ret_t js_canvas_fill(duk_context *ctx) {
     g_cwv_canvas_ops++;
+    g_cwv_ops_fill++;
     js_canvas_load_comp(ctx);
     js_canvas_load_shadow(ctx);
     js_canvas_load_filter(ctx);
@@ -2492,6 +2506,7 @@ static duk_ret_t js_canvas_fill(duk_context *ctx) {
 
 static duk_ret_t js_canvas_fill_rect(duk_context *ctx) {
     g_cwv_canvas_ops++;
+    g_cwv_ops_rect++;
     js_canvas_load_comp(ctx);
     js_canvas_load_shadow(ctx);
     js_canvas_load_filter(ctx);
@@ -2654,6 +2669,7 @@ static void js_canvas_clear_path(CwvNode *n) {
 
 static duk_ret_t js_canvas_clear_rect(duk_context *ctx) {
     g_cwv_canvas_ops++;
+    g_cwv_ops_clear++;
     CwvNode *n = js_canvas_node(ctx, NULL);
     int old_count, old_has;
     CwvCanvasPathPoint *old_points = NULL;
@@ -2689,6 +2705,7 @@ static duk_ret_t js_canvas_clear_rect(duk_context *ctx) {
  * fills/strokes correctly layered above the image. */
 static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
     g_cwv_canvas_ops++;
+    g_cwv_ops_image++;
     js_canvas_load_comp(ctx);
     js_canvas_load_shadow(ctx);
     js_canvas_load_filter(ctx);
@@ -2721,7 +2738,33 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
         if (!readback) return 0;
         if (!cwv_tex_read_rgba_buffer(src_node->image,readback,swidth,sheight)) { free(readback); return 0; }
         source_pixels=readback;
-    } else return 0;
+    } else {
+        /* (114) A drawImage whose source has no bitmap draws nothing at all
+         * and says nothing, which is indistinguishable from a black screen. */
+        if (r && r->js && g_cwv_drawimage_warn < 8) {
+            char note[VW_CONSOLE_LINE];
+            g_cwv_drawimage_warn++;
+            snprintf(note, sizeof(note),
+                     "drawImage: source <%s> has no bitmap (is_image=%d image=%p)",
+                     src_node->tag, src_node->is_image, src_node->image);
+            js_console_add(r->js, "hint", note);
+        }
+        return 0;
+    }
+    if (r && r->js && g_cwv_drawimage_warn < 5) {
+        char note[VW_CONSOLE_LINE];
+        g_cwv_drawimage_warn++;
+        snprintf(note, sizeof(note),
+                 "drawImage argc=%d src %dx%d args=%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f",
+                 argc, swidth, sheight, duk_to_number(ctx,1), duk_to_number(ctx,2),
+                 argc > 4 ? duk_to_number(ctx,3) : -1.0,
+                 argc > 4 ? duk_to_number(ctx,4) : -1.0,
+                 argc > 8 ? duk_to_number(ctx,5) : -1.0,
+                 argc > 8 ? duk_to_number(ctx,6) : -1.0,
+                 argc > 8 ? duk_to_number(ctx,7) : -1.0,
+                 argc > 8 ? duk_to_number(ctx,8) : -1.0);
+        js_console_add(r->js, "hint", note);
+    }
     if (argc == 3) {
         dx=duk_to_number(ctx,1); dy=duk_to_number(ctx,2);
         sw=swidth; sh=sheight; dw=sw; dh=sh;
