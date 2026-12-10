@@ -1,3 +1,33 @@
+## 2026-12-09 - Vita link: libcurl and libcrypto need POSIX threads
+
+Reported from a real Vita build on the user's machine: `libcurl.a` and
+`libcrypto.a` both reference pthread and libc symbols the link did not provide.
+
+- **`libpthread.a` is linked when the SDK has one (115).** libcurl and libcrypto
+  are built with POSIX threads, and the Vita link line never included the
+  pthread archive, so `pthread_rwlock_*`, `pthread_once`, `pthread_key_*`,
+  `pthread_self`, `pthread_equal` and `pthread_atfork` were all unresolved.
+  `VITA_PTHREAD_LIB` joins the `--start-group`, so ordering cannot matter.
+- **`sources/vita/cwv_vita_compat.c` (115).** `sched_yield` and
+  `pthread_atfork` are libc rather than pthread symbols and can be missing even
+  on SDKs that ship libpthread, so they are always defined weak: a real
+  implementation wins, and the stub only exists when nothing else does.
+- **Full fallback when there is no libpthread (115).** If
+  `${VITASDK}/arm-vita-eabi/lib/libpthread.a` is absent, CMake defines
+  `CWV_VITA_NO_PTHREAD` and the same file supplies single-threaded stubs for the
+  rest. That is only correct while the browser stays single threaded, and the
+  file header says so.
+- **Real bug: `img_pending_type` was one byte short (115).** The field was
+  `char[16]` and `"oncanplaythrough"` needs 17 with its terminator, so gcc-15
+  reported truncation and the handler name was stored clipped. It is `char[24]`
+  now, which would have mis-fired audio element load events.
+- **Truncation warning in `cwv_node_load_image` (115).** The local resolved
+  buffer was 1200 bytes and the node's `src` field is 1024; they match now, so
+  the copy cannot truncate.
+- Verified: the compat file compiles warning-free under `-Wall -Wextra -Werror`
+  for the Vita code path, and all gates stay green.
+- Gates: 33 green, `FAILURES=0`.
+
 ## 2026-12-09 - Where the black frame comes from
 
 Diagnostics for the remaining mLIFF problem, plus the answer to "is anything

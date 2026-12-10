@@ -147,6 +147,7 @@ add_executable(${VITA_TARGET}
   sources/shared/sources/core/cwv_host.c
   sources/vita/cwv_platform.c
   sources/vita/cwv_kbm_vita.c
+  sources/vita/cwv_vita_compat.c   # toolchain gaps (weak, see file header)
   # native renderer: shared header + one file per responsibility
   sources/shared/sources/web/css/cwv_css.c      # CSS engine (CSS_PROPERTIES[] registry)
   sources/shared/sources/web/html/cwv_html.c     # HTML parser + layout (TAG_TABLE[] registry)
@@ -254,6 +255,17 @@ foreach(required_lib IN ITEMS VITA_CURL_LIB VITA_SSL_LIB VITA_CRYPTO_LIB VITA_BZ
   endif()
 endforeach()
 
+# libcurl and libcrypto are built with POSIX threads.  Link the SDK's pthread
+# when the toolchain has one; cwv_vita_compat.c covers what is left.
+set(VITA_PTHREAD_LIB "")
+if(EXISTS "${VITA_LIB_DIR}/libpthread.a")
+  set(VITA_PTHREAD_LIB pthread)
+  message(STATUS "Vita: linking ${VITA_LIB_DIR}/libpthread.a for libcurl/libcrypto")
+else()
+  message(STATUS "Vita: no libpthread.a in VitaSDK, using cwv_vita_compat.c stubs")
+  add_definitions(-DCWV_VITA_NO_PTHREAD=1)
+endif()
+
 set(VITA_PORT_LIBS
   freetype
   png
@@ -264,6 +276,7 @@ set(VITA_PORT_LIBS
   ${VITA_CRYPTO_LIB}
   ${VITA_BZ2_LIB}
   ${VITA_ZSTD_LIB}
+  ${VITA_PTHREAD_LIB}
 )
 
 target_link_libraries(${VITA_TARGET}

@@ -165,7 +165,7 @@ struct CwvJs {
      * synchronously broke exactly that ordering and left asset loaders
      * waiting for an onload they had attached one line too late. */
     int img_pending[64];
-    char img_pending_type[64][16];   /* "onload", "onerror", "oncanplaythrough" */
+    char img_pending_type[64][24];   /* "onload", "onerror", "oncanplaythrough" */
     int img_pending_count;
 };
 

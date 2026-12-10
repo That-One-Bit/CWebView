@@ -940,7 +940,8 @@ void *load_image(CwvRenderer *r, const char *url) {
  * <img> parser uses, and stores the texture on the node.  Returns 0 on
  * success so the caller can fire onload. */
 int cwv_node_load_image(CwvRenderer *r, int idx, const char *url) {
-    char resolved[1200];
+    char resolved[1024];   /* same size as the node's src field, so the copy
+                            * below cannot truncate (gcc-15 warns on it) */
     void *tex;
     if (!r || idx < 0 || idx >= r->node_count || !url || !*url) return -1;
     resolve_url(r->base_url, url, resolved, sizeof(resolved));
