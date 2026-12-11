@@ -654,6 +654,7 @@ void *font_for(CwvRenderer *r, const char *family);
  * <script> and no eval, they are no-ops (the JS context stays NULL).
  * -------------------------------------------------------------------------- */
 int cwv_canvas_enabled(void); /* package cwv-args opt-in */
+int cwv_webgl_enabled(void);  /* (123) beta-enable-webgl: recorder context */
 int cwv_key_shim_enabled(void); /* (100) package cwv-args opt-in */
 int  js_is_active(const CwvRenderer *r);            /* JS engine exists? */
 int  js_pending_raf(const CwvRenderer *r);       /* (108) rAF callbacks due */

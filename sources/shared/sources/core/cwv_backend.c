@@ -52,6 +52,9 @@ static int g_cwv_args_checked;
 static unsigned g_cwv_args_requested;
 
 int cwv_canvas_enabled(void) { return (g_cwv_args_requested & CWV_ARG_CANVAS) != 0; }
+/* (123) beta-enable-webgl: hand out a recording WebGL context so a page's GL
+ * path can be measured before any of it is implemented. */
+int cwv_webgl_enabled(void) { return (g_cwv_args_requested & CWV_ARG_WEBGL) != 0; }
 int cwv_key_shim_enabled(void) { return (g_cwv_args_requested & CWV_ARG_KEYSHIM) != 0; }
 
 static void cwv_args_load_for_app(void (*log_fn)(const char *fmt, ...))
@@ -99,7 +102,7 @@ static void cwv_args_load_for_app(void (*log_fn)(const char *fmt, ...))
     if (g_cwv_args_requested & CWV_ARG_CANVAS)
         log_fn("cwv-args: beta-enable-canvas enabled (experimental Canvas 2D subset)");
     if (g_cwv_args_requested & CWV_ARG_WEBGL)
-        log_fn("cwv-args: beta-enable-webgl requested, but WebGL is not implemented yet; flag ignored");
+        log_fn("cwv-args: beta-enable-webgl enabled (WebGL call recorder; draws nothing yet)");
     /* Unknown names should be visible to developers rather than appearing
        to work silently. The two known-but-unimplemented names above get a
        more specific message. */
@@ -940,16 +943,31 @@ void *load_image(CwvRenderer *r, const char *url) {
  * <img> parser uses, and stores the texture on the node.  Returns 0 on
  * success so the caller can fire onload. */
 int cwv_node_load_image(CwvRenderer *r, int idx, const char *url) {
-    char resolved[1024];   /* same size as the node's src field, so the copy
-                            * below cannot truncate (gcc-15 warns on it) */
+    char resolved[1024];   /* same size as the node's src field */
+    const char *target;
     void *tex;
     if (!r || idx < 0 || idx >= r->node_count || !url || !*url) return -1;
-    resolve_url(r->base_url, url, resolved, sizeof(resolved));
-    tex = load_image_decode(r, resolved);
+
+    /* (123) A data: URL is a payload, not a path.  Running one through the
+     * path resolver put it in a 1024-byte buffer, which truncated the base64
+     * and turned every embedded image into "PNG chunk extends beyond input" -
+     * GameMaker exports embed texture pages exactly this way. */
+    if (strncmp(url, "data:", 5) == 0) {
+        target = url;
+    } else {
+        resolve_url(r->base_url, url, resolved, sizeof(resolved));
+        target = resolved;
+    }
+    tex = load_image_decode(r, target);
     if (!tex) return -1;
     r->nodes[idx].image = tex;
     r->nodes[idx].is_image = 1;
-    snprintf(r->nodes[idx].src, sizeof(r->nodes[idx].src), "%s", resolved);
+    /* The field is only a record of where it came from; an inline payload does
+     * not fit and does not need to. */
+    if (strlen(target) < sizeof(r->nodes[idx].src))
+        snprintf(r->nodes[idx].src, sizeof(r->nodes[idx].src), "%s", target);
+    else
+        r->nodes[idx].src[0] = '\0';
     return 0;
 }
 

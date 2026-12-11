@@ -1,3 +1,27 @@
+## 2026-12-11 - WebGL: measured, not guessed
+
+- **Answer to "do we need WebGL": yes, and the size is now known (123).**
+  `beta-enable-webgl` hands the page a recording GL context instead of null.
+  With it, the export compiles shaders, uploads texture pages, fills buffers and
+  calls `drawArrays`, so its sprite path is alive. The whole surface is **51
+  distinct methods and 5 shaders**, listed in `docs/GAMEMAKER_HTML5.md`. No
+  `drawElements`, no instancing, one `getExtension` call, no extension use.
+- **The recorder draws nothing and says so (123).** It answers plausibly so the
+  runner proceeds, records the first use of every method to the page console,
+  and keeps the first four shader sources verbatim. The canvas is unchanged:
+  this is instrumentation, not a renderer.
+- **Real bug found by the recorder: `data:` URL images were truncated (123).**
+  `cwv_node_load_image` resolved every URL through a 1024-byte buffer, so an
+  embedded base64 PNG was cut short and failed as "PNG chunk extends beyond
+  input". GameMaker exports embed texture pages exactly that way. `data:` URLs
+  now go straight to the decoder and the node's `src` field is left empty when
+  the payload does not fit, which is honest: it is a record, not a payload.
+  Verified: the decode error is gone from the console.
+- **`beta-enable-webgl` is no longer a lie (123).** The old message said the
+  flag was ignored; it now enables the recorder, and `cwv_webgl_enabled()`
+  reports it.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-11 - Exit button is a menu control; every port keeps CWV.log
 
 - **No exit button over the page (122).** Corrected per David: the forced exit

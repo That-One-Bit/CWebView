@@ -59,6 +59,37 @@ Practical consequence: an export like this needs WebGL before it will show
 anything beyond its background. The 2D canvas support in CWebView is necessary
 but not sufficient for it.
 
+## What an export actually uses from WebGL
+
+Measured with the recorder (`beta-enable-webgl`, build 123) on the current
+fixture, the whole GL surface is **51 distinct methods and 5 shaders**. The
+complete list, in first-use order:
+
+```
+getParameter createProgram getError createShader shaderSource compileShader
+getShaderParameter attachShader linkProgram getProgramParameter useProgram
+getAttribLocation getUniformLocation getExtension uniformMatrix4fv uniform1i
+createTexture texImage2D texParameteri activeTexture bindTexture bufferData
+bufferSubData createBuffer bindBuffer vertexAttribPointer
+enableVertexAttribArray disableVertexAttribArray uniform1f uniform4fv
+blendFuncSeparate clearColor clear colorMask depthFunc depthMask enable disable
+scissor viewport drawArrays stencilFunc stencilMask stencilOp createFramebuffer
+bindFramebuffer framebufferTexture2D createRenderbuffer bindRenderbuffer
+framebufferRenderbuffer renderbufferStorage
+```
+
+That is a bounded job rather than an open-ended one: no `drawElements`, no
+instancing, no extensions beyond `getExtension` being called once, and the
+shader set is small enough to translate rather than compile. Anything that
+reports a bigger surface than this is a different runner version and worth
+measuring again with the same recorder before writing code.
+
+Also found and fixed while measuring: a `data:` URL image was being run through
+the path resolver's 1024-byte buffer, truncating the base64 payload. Embedded
+texture pages fail that way, so the recorder showed an image decode error rather
+than a sprite problem. `cwv_node_load_image` now passes `data:` URLs straight to
+the decoder.
+
 ## Status of the current fixture
 
 Measured on mLIFF: 449 image calls per run, all of them surface composites,

@@ -3940,11 +3940,236 @@ static duk_ret_t js_el_get_bounding_client_rect(duk_context *ctx) {
     return 1;
 }
 
+
+/* (123) WebGL call recorder.
+ *
+ * A GameMaker HTML5 export registers its texture pages and surfaces through
+ * the GL object and draws sprites through it, so without a GL context the
+ * sprite store stays empty and the canvas shows nothing but its background.
+ * Implementing GL is a large job, so measure it first: this hands the page a
+ * context object that answers plausibly, records every call, and draws
+ * nothing.  The recorded surface is the exact list of what a real
+ * implementation has to cover.
+ *
+ * Enabled only by the beta-enable-webgl cwv-arg, and it never claims to have
+ * rendered anything: the canvas stays as it was. */
+
+#define CWV_GL_MAX_CALLS 128
+#define CWV_GL_MAX_SHADERS 4
+#define CWV_GL_SHADER_CHARS 1200
+
+static char g_gl_calls[CWV_GL_MAX_CALLS][48];
+static unsigned long g_gl_call_counts[CWV_GL_MAX_CALLS];
+static int g_gl_call_count;
+static char g_gl_shaders[CWV_GL_MAX_SHADERS][CWV_GL_SHADER_CHARS];
+static int g_gl_shader_count;
+
+static void gl_record(CwvRenderer *r, const char *name) {
+    int i;
+    if (!name) return;
+    for (i = 0; i < g_gl_call_count; i++) {
+        if (strcmp(g_gl_calls[i], name) == 0) { g_gl_call_counts[i]++; return; }
+    }
+    if (g_gl_call_count >= CWV_GL_MAX_CALLS) return;
+    snprintf(g_gl_calls[g_gl_call_count], sizeof(g_gl_calls[0]), "%s", name);
+    g_gl_call_counts[g_gl_call_count] = 1;
+    g_gl_call_count++;
+    /* First use of a method: log it now.  The console then reads as the
+     * ordered list of what the export needs, which is the whole point. */
+    if (r && r->js) {
+        char line[VW_CONSOLE_LINE];
+        snprintf(line, sizeof(line), "webgl probe: %s()", name);
+        js_console_add(r->js, "hint", line);
+    }
+}
+
+/* One C function backs every method; the name lives on the function object so
+ * the dispatch table stays a plain list of strings. */
+static duk_ret_t js_gl_method(duk_context *ctx) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    const char *name = "";
+    int nargs = duk_get_top(ctx);
+
+    duk_push_current_function(ctx);
+    if (duk_get_prop_string(ctx, -1, "\xff""cwvName"))
+        name = duk_get_string(ctx, -1);
+    duk_pop_2(ctx);
+    if (!name) name = "";
+    gl_record(r, name);
+
+    /* shaderSource(shader, source): keep the sources, they define the feature
+     * set a real implementation has to support. */
+    if (strcmp(name, "shaderSource") == 0 && nargs >= 2 &&
+        g_gl_shader_count < CWV_GL_MAX_SHADERS) {
+        const char *src = duk_is_string(ctx, 1) ? duk_get_string(ctx, 1) : "";
+        if (src && *src) {
+            snprintf(g_gl_shaders[g_gl_shader_count],
+                     sizeof(g_gl_shaders[0]), "%.*s",
+                     CWV_GL_SHADER_CHARS - 1, src);
+            g_gl_shader_count++;
+            if (r && r->js) {
+                char line[VW_CONSOLE_LINE];
+                snprintf(line, sizeof(line), "webgl probe: shader %d: %.180s",
+                         g_gl_shader_count - 1, src);
+                js_console_add(r->js, "hint", line);
+            }
+        }
+    }
+
+    /* Return values: enough for the runner to keep going, nothing more. */
+    if (strcmp(name, "getShaderParameter") == 0 ||
+        strcmp(name, "getProgramParameter") == 0) { duk_push_true(ctx); return 1; }
+    if (strcmp(name, "getShaderInfoLog") == 0 ||
+        strcmp(name, "getProgramInfoLog") == 0) { duk_push_string(ctx, ""); return 1; }
+    if (strcmp(name, "checkFramebufferStatus") == 0) {
+        duk_push_int(ctx, 0x8CD5);          /* FRAMEBUFFER_COMPLETE */
+        return 1;
+    }
+    if (strcmp(name, "getAttribLocation") == 0) { duk_push_int(ctx, 0); return 1; }
+    if (strcmp(name, "getUniformLocation") == 0 ||
+        strcmp(name, "getExtension") == 0 ||
+        strcmp(name, "getActiveUniform") == 0 ||
+        strcmp(name, "getActiveAttrib") == 0 ||
+        strcmp(name, "getSupportedExtensions") == 0) {
+        duk_push_object(ctx); return 1;    /* inert object: any use of it records */
+    }
+    if (strcmp(name, "createShader") == 0 || strcmp(name, "createProgram") == 0 ||
+        strcmp(name, "createBuffer") == 0 || strcmp(name, "createTexture") == 0 ||
+        strcmp(name, "createFramebuffer") == 0 ||
+        strcmp(name, "createRenderbuffer") == 0 ||
+        strcmp(name, "createVertexArray") == 0) {
+        duk_push_object(ctx); return 1;
+    }
+    if (strcmp(name, "getParameter") == 0) { duk_push_int(ctx, 4096); return 1; }
+    if (strcmp(name, "isContextLost") == 0) { duk_push_false(ctx); return 1; }
+
+    /* Everything else (bindBuffer, texImage2D, clear, drawElements, ...) is a
+     * recorded no-op.  A page that checks a return value gets undefined, which
+     * is what a real context returns for the void methods. */
+    (void)r;
+    duk_push_undefined(ctx);
+    return 1;
+}
+
+static void gl_add_method(duk_context *ctx, int obj_idx, const char *name) {
+    duk_push_string(ctx, name);
+    duk_push_c_function(ctx, js_gl_method, DUK_VARARGS);
+    duk_push_string(ctx, name);
+    duk_put_prop_string(ctx, -2, "\xff""cwvName");
+    duk_def_prop(ctx, obj_idx, DUK_DEFPROP_HAVE_VALUE | DUK_DEFPROP_SET_ENUMERABLE |
+                               DUK_DEFPROP_SET_WRITABLE | DUK_DEFPROP_SET_CONFIGURABLE);
+}
+
+/* The method list: the WebGL 1.0 surface plus the few WebGL2 names a runner
+ * may probe for.  Anything missing here would throw "not a function", which is
+ * exactly what this recorder exists to avoid. */
+static const char *const g_gl_method_names[] = {
+    "activeTexture", "attachShader", "bindAttribLocation", "bindBuffer",
+    "bindFramebuffer", "bindRenderbuffer", "bindTexture", "blendColor",
+    "blendEquation", "blendEquationSeparate", "blendFunc", "blendFuncSeparate",
+    "bufferData", "bufferSubData", "checkFramebufferStatus", "clear",
+    "clearColor", "clearDepth", "clearStencil", "colorMask", "compileShader",
+    "compressedTexImage2D", "copyTexImage2D", "copyTexSubImage2D",
+    "createBuffer", "createFramebuffer", "createProgram", "createRenderbuffer",
+    "createShader", "createTexture", "cullFace", "deleteBuffer",
+    "deleteFramebuffer", "deleteProgram", "deleteRenderbuffer", "deleteShader",
+    "deleteTexture", "depthFunc", "depthMask", "depthRange", "detachShader",
+    "disable", "disableVertexAttribArray", "drawArrays", "drawElements",
+    "enable", "enableVertexAttribArray", "finish", "flush",
+    "framebufferRenderbuffer", "framebufferTexture2D", "frontFace",
+    "generateMipmap", "getActiveAttrib", "getActiveUniform", "getAttribLocation",
+    "getContextAttributes", "getError", "getExtension", "getParameter",
+    "getProgramInfoLog", "getProgramParameter", "getShaderInfoLog",
+    "getShaderParameter", "getShaderPrecisionFormat", "getShaderSource",
+    "getSupportedExtensions", "getUniformLocation", "hint", "isBuffer",
+    "isContextLost", "isEnabled", "isFramebuffer", "isProgram", "isShader",
+    "isTexture", "lineWidth", "linkProgram", "pixelStorei", "polygonOffset",
+    "readPixels", "renderbufferStorage", "sampleCoverage", "scissor",
+    "shaderSource", "stencilFunc", "stencilMask", "stencilOp", "texImage2D",
+    "texParameterf", "texParameteri", "texSubImage2D", "uniform1f", "uniform1fv",
+    "uniform1i", "uniform1iv", "uniform2f", "uniform2fv", "uniform2i",
+    "uniform2iv", "uniform3f", "uniform3fv", "uniform3i", "uniform3iv",
+    "uniform4f", "uniform4fv", "uniform4i", "uniform4iv", "uniformMatrix2fv",
+    "uniformMatrix3fv", "uniformMatrix4fv", "useProgram", "validateProgram",
+    "vertexAttrib1f", "vertexAttrib1fv", "vertexAttrib2f", "vertexAttrib2fv",
+    "vertexAttrib3f", "vertexAttrib3fv", "vertexAttrib4f", "vertexAttrib4fv",
+    "vertexAttribPointer", "viewport", "createVertexArray",
+    "bindVertexArray", "deleteVertexArray",
+    NULL
+};
+
+/* Build the context object for one canvas node. */
+static void js_gl_push_context(duk_context *ctx, int node_index, int width,
+                               int height) {
+    int obj_idx, i;
+    duk_push_object(ctx);
+    obj_idx = duk_get_top_index(ctx);
+    for (i = 0; g_gl_method_names[i]; i++) gl_add_method(ctx, obj_idx, g_gl_method_names[i]);
+
+    duk_push_object(ctx); duk_put_prop_string(ctx, obj_idx, "canvas");
+    duk_push_int(ctx, width);  duk_put_prop_string(ctx, obj_idx, "drawingBufferWidth");
+    duk_push_int(ctx, height); duk_put_prop_string(ctx, obj_idx, "drawingBufferHeight");
+    duk_push_boolean(ctx, 0);  duk_put_prop_string(ctx, obj_idx, "isContextLost_probe");
+
+    /* The GL constants the runner compares against.  Only the ones a runner
+     * actually reads are needed, but a complete set costs nothing and stops a
+     * page from computing with undefined. */
+    {
+        static const struct { const char *name; int value; } consts[] = {
+            {"DEPTH_TEST", 0x0B71}, {"BLEND", 0x0BE2}, {"CULL_FACE", 0x0B44},
+            {"SCISSOR_TEST", 0x0C11}, {"TEXTURE_2D", 0x0DE1},
+            {"TEXTURE0", 0x84C0}, {"RGBA", 0x1908}, {"UNSIGNED_BYTE", 0x1401},
+            {"UNSIGNED_SHORT", 0x1403}, {"FLOAT", 0x1406},
+            {"ARRAY_BUFFER", 0x8892}, {"ELEMENT_ARRAY_BUFFER", 0x8893},
+            {"STATIC_DRAW", 0x88E4}, {"DYNAMIC_DRAW", 0x88E8},
+            {"FRAMEBUFFER", 0x8D40}, {"RENDERBUFFER", 0x8D41},
+            {"COLOR_ATTACHMENT0", 0x8CE0}, {"DEPTH_ATTACHMENT", 0x8D00},
+            {"FRAMEBUFFER_COMPLETE", 0x8CD5}, {"TRIANGLES", 0x0004},
+            {"TRIANGLE_STRIP", 0x0005}, {"LINES", 0x0001},
+            {"VERTEX_SHADER", 0x8B31}, {"FRAGMENT_SHADER", 0x8B30},
+            {"COMPILE_STATUS", 0x8B81}, {"LINK_STATUS", 0x8B82},
+            {"ACTIVE_UNIFORMS", 0x8B86}, {"ACTIVE_ATTRIBUTES", 0x8B89},
+            {"MAX_TEXTURE_SIZE", 0x0D33}, {"TEXTURE_MIN_FILTER", 0x2801},
+            {"TEXTURE_MAG_FILTER", 0x2800}, {"TEXTURE_WRAP_S", 0x2802},
+            {"TEXTURE_WRAP_T", 0x2803}, {"NEAREST", 0x2600}, {"LINEAR", 0x2601},
+            {"CLAMP_TO_EDGE", 0x812F}, {"REPEAT", 0x2901},
+            {"SRC_ALPHA", 0x0302}, {"ONE_MINUS_SRC_ALPHA", 0x0303},
+            {"ONE", 1}, {"ZERO", 0}, {"VIEWPORT", 0x0BA2},
+            {"SCISSOR_BOX", 0x0C10}, {"COLOR_CLEAR_VALUE", 0x0C22},
+            {"TEXTURE_BINDING_2D", 0x8069}, {"MAX_TEXTURE_IMAGE_UNITS", 0x8872},
+            {NULL, 0}
+        };
+        for (i = 0; consts[i].name; i++) {
+            duk_push_int(ctx, consts[i].value);
+            duk_put_prop_string(ctx, obj_idx, consts[i].name);
+        }
+    }
+    (void)node_index;
+}
+
 static duk_ret_t js_el_get_context(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
     char stash_key[40];
     const char *kind = duk_safe_to_string(ctx, 0);
+
+    /* (123) beta-enable-webgl: same object per canvas, like a real context. */
+    if (r && kind && idx >= 0 && idx < r->node_count && r->nodes[idx].is_canvas &&
+        (strcmp(kind, "webgl") == 0 || strcmp(kind, "experimental-webgl") == 0) &&
+        cwv_webgl_enabled()) {
+        snprintf(stash_key, sizeof(stash_key), "cwv.webgl.context.%d", idx);
+        duk_push_global_stash(ctx);
+        duk_get_prop_string(ctx, -1, stash_key);
+        if (duk_is_object(ctx, -1)) { duk_remove(ctx, -2); return 1; }
+        duk_pop(ctx);                       /* stash */
+        js_gl_push_context(ctx, idx, r->nodes[idx].canvas_width,
+                           r->nodes[idx].canvas_height);
+        duk_push_global_stash(ctx);
+        duk_dup(ctx, -2);
+        duk_put_prop_string(ctx, -2, stash_key);
+        duk_pop(ctx);
+        return 1;
+    }
     if (!r || idx < 0 || idx >= r->node_count || !r->nodes[idx].is_canvas ||
         !cwv_canvas_enabled() || !kind || strcmp(kind, "2d") != 0 ||
         !js_canvas_ensure(&r->nodes[idx])) {
