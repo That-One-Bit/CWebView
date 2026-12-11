@@ -41,11 +41,22 @@ different causes:
 ## Status of the current fixture
 
 Measured on mLIFF: 449 image calls per run, all of them surface composites,
-zero texture-page blits. The room exists with 8 layers and one visible, and no
-instances were found in the layer lists the runner walks, so the export never
-reaches its sprite drawing. That is where the next probe goes: whether the
-room's instances are created at all, before anything about blitting is worth
-investigating again.
+zero texture-page blits, about 3 fillRect calls per frame.
+
+The room is `rm_Title`, which defines 2 layers and 2 instances. At runtime the
+room has 8 layer slots (one visible) and **3 live instances** in `_kL._lL`, so
+instantiation works: an earlier probe that read the wrong layer field suggested
+otherwise and was wrong. The export is not stuck before its instances exist.
+
+So the gap is narrower than "the game never draws": its instances are alive,
+its draw pass composites a surface to the screen every frame, and no sprite is
+ever blitted. The next probe belongs inside the draw pass: which instance draws
+what, whether its sprite index is set, and whether the sprite draw is skipped
+before reaching `drawImage`.
+
+`instance_count` for this runner is the number of own properties of
+`_kL._lL`, which is how the live count above was measured; use that rather than
+guessing at layer fields.
 
 ## Rules for fixes here
 

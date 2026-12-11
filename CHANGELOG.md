@@ -1,3 +1,26 @@
+## 2026-12-10 - mLIFF's instances are alive; the draw pass is the gap
+
+A correction to build 118's conclusion, and a much narrower target.
+
+- **The instances exist (119).** Build 118 reported no instances, based on a
+  layer field that this runner does not use. Counting them properly (own
+  properties of `_kL._lL`, which is what `instance_count` reports) gives **3
+  live instances** in `rm_Title`, whose definition holds 2 layers and 2
+  instances. Instantiation works.
+- **So the export is not stuck before drawing.** It has live instances, it
+  composites a surface to the screen every frame (449 times per run), and it
+  never blits a single sprite. The remaining gap is inside the draw pass.
+- **`docs/GAMEMAKER_HTML5.md` corrected (119).** The status section now records
+  the live-instance measurement, the method used, and the warning that layer
+  fields are not where instances live on this runner, so the same wrong turn is
+  not taken twice.
+- **Next probe, written down rather than guessed:** instrument the draw pass to
+  log which instance draws what, whether its sprite index is set, and whether
+  the sprite draw is skipped before it reaches `drawImage`.
+- Audio stays out of scope as agreed; the .ogg assets and the CWA pipeline are
+  untouched by any of this.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-10 - Windows capture, and where a GameMaker export actually stops
 
 - **`--frames N --screenshot out.ppm` on Windows (118).** The same headless
