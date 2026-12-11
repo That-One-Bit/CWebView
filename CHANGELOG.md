@@ -1,3 +1,27 @@
+## 2026-12-10 - Why the sprites never draw: the sprite table is empty
+
+The draw-pass probe found the actual cause, and it is not in our canvas code.
+
+- **`_Yy._Zy(sprite_index)` returns null (120).** Of the 3 live instances in
+  `rm_Title`, one has `sprite_index = 37` and two have none (controller-style
+  objects). The one with a sprite resolves to **no sprite at all**: the sprite
+  store has no entry for it. A sprite draw with a missing sprite skips silently,
+  which is why there is no error in the console and no blit in the counters.
+- **Registration goes through the GL object (120).** Surface helpers call
+  `_xo._3R1(...)` and page upload calls `_xo._IQ1(...)`. With every WebGL
+  context request returning null, `_xo` is null, so pages and surfaces are never
+  registered and the 2D fallback has nothing to blit. The fallback is real
+  (surfaces are composited with `drawImage` every frame) but incomplete.
+- **Consequence, stated plainly:** this export needs WebGL before it shows
+  anything past its background. CWebView's 2D canvas support is necessary but
+  not sufficient for it. That reframes the next piece of work from debugging to
+  a decision about scope.
+- **`docs/GAMEMAKER_HTML5.md` (120).** Only the general parts were added, per
+  David's instruction: that a missing sprite draws nothing silently, that page
+  and surface registration run through the GL object, and what that means for
+  any export of this kind. Per-game status stays out of it.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-10 - mLIFF's instances are alive; the draw pass is the gap
 
 A correction to build 118's conclusion, and a much narrower target.

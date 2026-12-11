@@ -38,6 +38,27 @@ different causes:
   **Zero page blits means the game draws no sprites at all**, which is a
   game-state problem, not a canvas problem.
 
+## The finding that matters for any export
+
+Measured on the current fixture, and likely true of every export built this way:
+
+**An instance whose sprite is missing from the sprite table draws nothing, and
+says nothing.** `_Yy._Zy(sprite_index)` returning null makes the sprite draw
+skip silently, so the frame is a background with no error in the console. A
+black screen with live instances and no sprite blits means the sprite table is
+empty, not that the draw pass is broken.
+
+**Sprite pages and surfaces are registered through the GL object.** The surface
+helpers call `_xo._3R1(...)`, and page upload calls `_xo._IQ1(...)`, where `_xo`
+is the WebGL renderer. When every `getContext('webgl')` request returns null,
+`_xo` stays null and those registrations cannot happen, so the 2D fallback has
+nothing to blit. The fallback exists in the runner (surfaces are composited with
+`drawImage`), but it is not complete on its own.
+
+Practical consequence: an export like this needs WebGL before it will show
+anything beyond its background. The 2D canvas support in CWebView is necessary
+but not sufficient for it.
+
 ## Status of the current fixture
 
 Measured on mLIFF: 449 image calls per run, all of them surface composites,
