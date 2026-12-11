@@ -679,6 +679,65 @@ static void refresh_cursor(void) {
                  MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
 }
 
+/* (118) Write the client area to a binary PPM (P6).  GetDIBits reads what
+ * GDI actually drew, so this works for every render path the port takes. */
+static int win_write_screenshot(HWND hwnd, const char *path) {
+    HDC dc, mem;
+    HBITMAP bmp;
+    BITMAPINFO bi;
+    RECT client;
+    unsigned char *pixels;
+    int w, h, y, x;
+    FILE *f;
+    size_t stride, row;
+
+    if (!hwnd || !path || !GetClientRect(hwnd, &client)) return -1;
+    w = client.right; h = client.bottom;
+    if (w <= 0 || h <= 0) return -1;
+
+    dc = GetDC(hwnd);
+    if (!dc) return -1;
+    mem = CreateCompatibleDC(dc);
+    if (!mem) { ReleaseDC(hwnd, dc); return -1; }
+    bmp = CreateCompatibleBitmap(dc, w, h);
+    if (!bmp) { DeleteDC(mem); ReleaseDC(hwnd, dc); return -1; }
+    SelectObject(mem, bmp);
+    BitBlt(mem, 0, 0, w, h, dc, 0, 0, SRCCOPY);
+
+    memset(&bi, 0, sizeof(bi));
+    bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi.bmiHeader.biWidth = w;
+    bi.bmiHeader.biHeight = -h;          /* top-down rows */
+    bi.bmiHeader.biPlanes = 1;
+    bi.bmiHeader.biBitCount = 32;
+    bi.bmiHeader.biCompression = BI_RGB;
+    stride = (size_t)w * 4u;
+    pixels = (unsigned char *)malloc(stride * (size_t)h);
+    if (!pixels) { DeleteObject(bmp); DeleteDC(mem); ReleaseDC(hwnd, dc); return -1; }
+    if (!GetDIBits(mem, bmp, 0, (UINT)h, pixels, &bi, DIB_RGB_COLORS)) {
+        free(pixels); DeleteObject(bmp); DeleteDC(mem); ReleaseDC(hwnd, dc);
+        return -1;
+    }
+
+    f = fopen(path, "wb");
+    if (!f) { free(pixels); DeleteObject(bmp); DeleteDC(mem); ReleaseDC(hwnd, dc); return -1; }
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (y = 0; y < h; y++) {
+        row = (size_t)y * stride;
+        for (x = 0; x < w; x++) {
+            fputc(pixels[row + (size_t)x * 4 + 2], f);   /* BGRX -> RGB */
+            fputc(pixels[row + (size_t)x * 4 + 1], f);
+            fputc(pixels[row + (size_t)x * 4 + 0], f);
+        }
+    }
+    fclose(f);
+    free(pixels);
+    DeleteObject(bmp);
+    DeleteDC(mem);
+    ReleaseDC(hwnd, dc);
+    return 0;
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
 {
     /* (78) build-windows.sh passes the manifest's "webpage" key here;
@@ -692,7 +751,44 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     MSG msg;
     char report[192];
     int running = 1;
-    (void)prev; (void)cmdline;
+    int frames = 0, frame_limit = 0;
+    const char *screenshot = NULL;
+    (void)prev;
+
+    /* (118) Headless capture, matching the Linux port: run N frames, write
+     * the client area as a PPM and exit.  This is how a Windows build is
+     * verified without a person watching the window, and it keeps the two
+     * desktop ports comparable.  Everything else test-related stays on Linux. */
+    if (cmdline && *cmdline) {
+        const char *p = cmdline;
+        while (*p) {
+            while (*p == ' ' || *p == '\t') p++;
+            if (!_strnicmp(p, "--frames", 8)) {
+                p += 8;
+                while (*p == ' ' || *p == '=') p++;
+                frame_limit = atoi(p);
+                while (*p && *p != ' ') p++;
+            } else if (!_strnicmp(p, "--screenshot", 12)) {
+                static char shot_path[MAX_PATH];
+                size_t n = 0;
+                p += 12;
+                while (*p == ' ' || *p == '=') p++;
+                if (*p == '"') {
+                    p++;
+                    while (*p && *p != '"' && n + 1 < sizeof(shot_path))
+                        shot_path[n++] = *p++;
+                    if (*p == '"') p++;
+                } else {
+                    while (*p && *p != ' ' && n + 1 < sizeof(shot_path))
+                        shot_path[n++] = *p++;
+                }
+                shot_path[n] = 0;
+                if (n) screenshot = shot_path;
+            } else {
+                while (*p && *p != ' ') p++;
+            }
+        }
+    }
 
     /* Opt out of Windows bitmap virtualization so fullscreen/maximized
      * sizes and pointer coordinates use the monitor's real pixel grid.
@@ -833,6 +929,22 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
         refresh_cursor();
 
         s_frame_count++;
+
+        /* (118) --frames N [--screenshot out.ppm]: capture and exit. */
+        if (frame_limit > 0) {
+            frames++;
+            if (frames >= frame_limit) {
+                if (screenshot) {
+                    if (win_write_screenshot(s_hwnd, screenshot) == 0)
+                        win_runtime_log("screenshot written: %s", screenshot);
+                    else
+                        win_runtime_log("screenshot failed: %s", screenshot);
+                }
+                running = 0;
+                break;
+            }
+        }
+
         Sleep(16);   /* ~60 fps cap; the page renders on demand anyway */
     }
 

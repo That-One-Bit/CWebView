@@ -1,3 +1,26 @@
+## 2026-12-10 - Windows capture, and where a GameMaker export actually stops
+
+- **`--frames N --screenshot out.ppm` on Windows (118).** The same headless
+  capture the Linux port has: run N frames, write the client area as a PPM and
+  exit. It reads back through `GetDIBits`, so it captures whatever GDI drew
+  regardless of render path. Nothing else test-specific was added, as asked.
+  The Windows target still builds for both architectures and the gate passes;
+  the capture itself is unverified here because this sandbox has no Wine, so it
+  needs a run on David's machine.
+- **`docs/GAMEMAKER_HTML5.md` (118).** The export-format knowledge collected so
+  far, written down so it stays about GameMaker exports rather than about
+  mLIFF: what an export expects from the browser, what CWebView provides, which
+  three probes answer "why is the frame black", and the rule that fixes belong
+  in the engine.
+- **mLIFF: the export never reaches its sprite drawing (118).** A temporary
+  probe of the running room (reverted before commit) shows 8 layers with one
+  visible and no instances in the layer lists the runner walks, while the
+  engine still records zero texture-page blits. So the export is not drawing
+  sprites that we then lose; it is not drawing sprites at all. The next probe is
+  whether the room's instances are created, which is before any blitting
+  question.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-10 - Forced exit kept, CWMenu set aside, and no texture blits
 
 Three things: the exit button that must never go away, the start of the CWMenu
