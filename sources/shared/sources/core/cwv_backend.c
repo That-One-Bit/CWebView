@@ -51,6 +51,15 @@ static char g_app_path_root[256] = "app0:";
 static int g_cwv_args_checked;
 static unsigned g_cwv_args_requested;
 
+/* (124) The raw cwv-args string, for modules that read their own switches
+ * (webgl-quality, for one) instead of every console knowing about them. */
+static char g_cwv_args_raw[256];
+const char *cwv_args_raw(void) { return g_cwv_args_raw; }
+void cwv_args_remember(const char *value) {
+    if (!value) { g_cwv_args_raw[0] = '\0'; return; }
+    snprintf(g_cwv_args_raw, sizeof(g_cwv_args_raw), "%s", value);
+}
+
 int cwv_canvas_enabled(void) { return (g_cwv_args_requested & CWV_ARG_CANVAS) != 0; }
 /* (123) beta-enable-webgl: hand out a recording WebGL context so a page's GL
  * path can be measured before any of it is implemented. */
@@ -98,6 +107,7 @@ static void cwv_args_load_for_app(void (*log_fn)(const char *fmt, ...))
         return; /* loose pages and older packages need no manifest */
     }
     g_cwv_args_requested = cwv_args_parse(value);
+    cwv_args_remember(value);
     if (!log_fn) return;
     if (g_cwv_args_requested & CWV_ARG_CANVAS)
         log_fn("cwv-args: beta-enable-canvas enabled (experimental Canvas 2D subset)");

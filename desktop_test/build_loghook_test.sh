@@ -19,6 +19,7 @@ gcc -std=gnu11 -O1 -I stubs -I ../sources/shared/sources \
     ../sources/shared/sources/web/js/runtime/duktape/*.c \
     ../sources/shared/sources/core/cwv_broken_image.c \
     ../sources/shared/sources/core/cwv_log.c \
+    ../sources/shared/sources/core/cwv_gl.c \
     -lm 2>/dev/null
 out=$(./loghook_test)
 echo "$out" | grep -q "IMG: image app0:/definitely_missing.png: file read failed \[page dir: app0:/\]" \

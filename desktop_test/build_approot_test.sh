@@ -27,6 +27,7 @@ gcc -std=gnu11 -O1 -Wall -I stubs -I ../sources/shared/sources \
     cwv_platform_stub.c \
     ../sources/shared/sources/core/cwv_broken_image.c \
     ../sources/shared/sources/core/cwv_log.c \
+    ../sources/shared/sources/core/cwv_gl.c \
     ../sources/shared/sources/web/css/cwv_css.c \
     ../sources/shared/sources/web/html/cwv_html.c \
     ../sources/shared/sources/core/cwv_audio.c \

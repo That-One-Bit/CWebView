@@ -158,6 +158,7 @@ add_executable(${VITA_TARGET}
   sources/shared/sources/core/cwv_cursor.c   # touch cursor (bug 36: missing here broke the Vita link)
   sources/shared/sources/core/cwv_cwi.c     # CWI container codec (bug 83: missing here broke the Vita link)
   sources/shared/sources/core/cwv_log.c     # per-app CWV.log (shared by every port)
+  sources/shared/sources/core/cwv_gl.c     # software WebGL subset (beta-enable-webgl)
   sources/shared/sources/core/cwv_cwa.c     # shared CWA audio container parser
   sources/shared/sources/core/cwv_wav.c     # shared PCM WAVE decoder
   sources/shared/sources/core/cwv_audio.c  # CWA resource + browser playback manager

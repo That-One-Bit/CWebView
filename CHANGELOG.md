@@ -1,3 +1,36 @@
+## 2026-12-11 - A software WebGL pipeline: the geometry arrives, the matrix is wrong
+
+Own pipeline, per David: performance over fidelity, our own code, tunable.
+
+- **`core/cwv_gl.{c,h}` (124).** A fixed-function software rasteriser for the
+  triangle work these exports do: textures (upload/sub-upload/filter), buffers,
+  programs with named attribute roles, uniforms (colour, matrix, sampler),
+  framebuffer objects with a colour attachment, viewport, scissor, blend and
+  clear, and `drawArrays` for TRIANGLES and TRIANGLE_STRIP. Fixed-size tables,
+  no per-frame allocation.
+- **Quality knob (124).** `webgl-quality=off|fast|normal|high` (or 0-3) in
+  cwv-args, default normal: off keeps the recorder, fast is nearest with integer
+  edges, normal adds subpixel edges, high adds bilinear sampling. Read by the
+  pipeline itself, so a console can be tuned without touching the JS layer. The
+  chosen level and target are logged at startup.
+- **Two real bugs found and fixed while wiring it (124).** GL handles are now
+  JS objects, not numbers: the runner stores its own bookkeeping on them
+  (`program._bP1 = []`), and property assignment on a number silently dropped,
+  which surfaced as "cannot read property 'push' of undefined" inside the game.
+  And attribute locations are now assigned per name instead of all returning 0,
+  which had every attribute overwrite one slot, reading UVs as positions.
+- **Where it stands, honestly (124).** The pipeline runs end to end: the export
+  creates textures, uploads pages, binds buffers, and issues `drawArrays` with
+  TRIANGLES, producing 1600-2400 rasterised triangles per run. **Zero pixels are
+  written**: the transformed vertices land outside the viewport (-80002, 45602
+  against an 800x600 viewport), so the matrix/clip mapping is wrong. The next
+  probe is how the runner sets its `matrices` uniform: one call with an array,
+  or one call per element, which decides whether multiplying them is right at
+  all.
+- **`cwv_gl` is linked everywhere (124).** Windows, Linux, Wii and Vita build
+  lists plus the 15 desktop gates that compile the engine standalone.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-11 - WebGL: measured, not guessed
 
 - **Answer to "do we need WebGL": yes, and the size is now known (123).**

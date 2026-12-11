@@ -84,6 +84,7 @@
 
 #include "core/cwv_renderer.h"
 #include "core/cwv_log.h"
+#include "core/cwv_gl.h"
 #include "core/cwv_font8x8.h"
 #include "core/cwv_platform.h"
 #include "core/cwv_audio.h"
@@ -3963,6 +3964,15 @@ static unsigned long g_gl_call_counts[CWV_GL_MAX_CALLS];
 static int g_gl_call_count;
 static char g_gl_shaders[CWV_GL_MAX_SHADERS][CWV_GL_SHADER_CHARS];
 static int g_gl_shader_count;
+/* (124) which program the page is using, and which canvas the context draws
+ * into, so uniforms reach the right program and the canvas gets re-uploaded. */
+static int g_gl_current_program;
+static int g_gl_canvas_node = -1;
+
+static void gl_mark_canvas_dirty(CwvRenderer *r) {
+    if (r && g_gl_canvas_node >= 0 && g_gl_canvas_node < r->node_count)
+        r->nodes[g_gl_canvas_node].canvas_dirty = 1;
+}
 
 static void gl_record(CwvRenderer *r, const char *name) {
     int i;
@@ -3981,6 +3991,31 @@ static void gl_record(CwvRenderer *r, const char *name) {
         snprintf(line, sizeof(line), "webgl probe: %s()", name);
         js_console_add(r->js, "hint", line);
     }
+}
+
+/* (124) GL objects must be real JS objects, not numbers: the runner stores its
+ * own bookkeeping on them (`program._bP1 = []` and friends), and a property
+ * assigned to a number is silently dropped, which surfaces later as
+ * "cannot read property 'push' of undefined".  So a handle is an object with
+ * the native id inside it. */
+static void gl_push_handle(duk_context *ctx, int id, const char *kind) {
+    duk_push_object(ctx);
+    duk_push_int(ctx, id);
+    duk_put_prop_string(ctx, -2, "\xff""id");
+    duk_push_string(ctx, kind);
+    duk_put_prop_string(ctx, -2, "\xff""kind");
+}
+
+static int gl_handle_id(duk_context *ctx, duk_idx_t idx) {
+    if (duk_is_object(ctx, idx)) {
+        int id = -1;
+        if (duk_get_prop_string(ctx, idx, "\xff""id"))
+            id = duk_to_int(ctx, -1);
+        duk_pop(ctx);
+        return id;
+    }
+    if (duk_is_number(ctx, idx)) return duk_to_int(ctx, idx);
+    return -1;
 }
 
 /* One C function backs every method; the name lives on the function object so
@@ -4016,6 +4051,156 @@ static duk_ret_t js_gl_method(duk_context *ctx) {
         }
     }
 
+    /* ---- (124) the implemented subset, straight into cwv_gl -------------- */
+    if (cwv_gl_quality() > 0) {
+        if (strcmp(name, "createTexture") == 0) {
+            gl_push_handle(ctx, cwv_gl_tex_create(), "texture"); return 1; }
+        if (strcmp(name, "bindTexture") == 0) {
+            cwv_gl_bind_texture(0, gl_handle_id(ctx, 1)); return 1; }
+        if (strcmp(name, "texImage2D") == 0) {
+            /* The 9-argument form carries pixels last; the 6-argument DOM form
+             * is not used by these exports, so it is left recorded. */
+            if (nargs >= 9) {
+                const unsigned char *pix = NULL;
+                duk_size_t len = 0;
+                if (duk_is_buffer_data(ctx, 8))
+                    pix = (const unsigned char *)duk_get_buffer_data(ctx, 8, &len);
+                cwv_gl_tex_upload(cwv_gl_bound_texture(0), duk_to_int(ctx, 3),
+                                  duk_to_int(ctx, 4), pix);
+            }
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "texSubImage2D") == 0) {
+            if (nargs >= 9) {
+                const unsigned char *pix = NULL;
+                duk_size_t len = 0;
+                if (duk_is_buffer_data(ctx, 8))
+                    pix = (const unsigned char *)duk_get_buffer_data(ctx, 8, &len);
+                cwv_gl_tex_upload_sub(cwv_gl_bound_texture(0), duk_to_int(ctx, 2),
+                                      duk_to_int(ctx, 3), duk_to_int(ctx, 4),
+                                      duk_to_int(ctx, 5), pix);
+            }
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "texParameteri") == 0 || strcmp(name, "texParameterf") == 0) {
+            cwv_gl_tex_param(cwv_gl_bound_texture(0), duk_to_int(ctx, 1),
+                             duk_to_int(ctx, 2));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "createBuffer") == 0) {
+            gl_push_handle(ctx, cwv_gl_buf_create(), "buffer"); return 1; }
+        if (strcmp(name, "bindBuffer") == 0) {
+            cwv_gl_bind_buffer(duk_to_int(ctx, 0), gl_handle_id(ctx, 1));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "bufferData") == 0) {
+            if (duk_is_buffer_data(ctx, 1)) {
+                duk_size_t len = 0;
+                const void *data = duk_get_buffer_data(ctx, 1, &len);
+                cwv_gl_buf_data(cwv_gl_bound_buffer(), (size_t)len, data);
+            } else {
+                cwv_gl_buf_data(cwv_gl_bound_buffer(), (size_t)duk_to_int(ctx, 1), NULL);
+            }
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "bufferSubData") == 0) {
+            if (duk_is_buffer_data(ctx, 2)) {
+                duk_size_t len = 0;
+                const void *data = duk_get_buffer_data(ctx, 2, &len);
+                cwv_gl_buf_sub(cwv_gl_bound_buffer(), (size_t)duk_to_int(ctx, 1),
+                               (size_t)len, data);
+            }
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "createProgram") == 0) {
+            gl_push_handle(ctx, cwv_gl_prog_create(), "program"); return 1; }
+        if (strcmp(name, "useProgram") == 0) {
+            g_gl_current_program = gl_handle_id(ctx, 0);
+            cwv_gl_use_program(g_gl_current_program);
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "bindAttribLocation") == 0) {
+            cwv_gl_prog_attrib(gl_handle_id(ctx, 0), duk_to_int(ctx, 1),
+                               duk_is_string(ctx, 2) ? duk_get_string(ctx, 2) : "");
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "getAttribLocation") == 0) {
+            int at = cwv_gl_prog_attrib_index(gl_handle_id(ctx, 0),
+                       duk_is_string(ctx, 1) ? duk_get_string(ctx, 1) : "");
+            duk_push_int(ctx, at < 0 ? 0 : at); return 1; }
+        if (strcmp(name, "enableVertexAttribArray") == 0) {
+            cwv_gl_attrib_enable(duk_to_int(ctx, 0), 1);
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "disableVertexAttribArray") == 0) {
+            cwv_gl_attrib_enable(duk_to_int(ctx, 0), 0);
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "vertexAttribPointer") == 0) {
+            cwv_gl_attrib_ptr(duk_to_int(ctx, 0), duk_to_int(ctx, 1),
+                              (unsigned)duk_to_int(ctx, 2), duk_to_int(ctx, 4),
+                              duk_to_int(ctx, 5));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "uniform1i") == 0 || strcmp(name, "uniform1f") == 0) {
+            /* A sampler is the only integer uniform in these shaders. */
+            if (duk_is_string(ctx, 0)) {
+                cwv_gl_prog_uniform_vec(g_gl_current_program, duk_get_string(ctx, 0),
+                                        NULL, 0);
+            }
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "uniform4fv") == 0 || strcmp(name, "uniform4f") == 0) {
+            float v[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+            if (nargs >= 5) {
+                int i;
+                for (i = 0; i < 4; i++) v[i] = (float)duk_to_number(ctx, i + 1);
+            } else if (duk_is_buffer_data(ctx, 1)) {
+                duk_size_t len = 0;
+                const float *data = (const float *)duk_get_buffer_data(ctx, 1, &len);
+                int i, n = (int)(len / sizeof(float));
+                for (i = 0; i < 4 && i < n; i++) v[i] = data[i];
+            }
+            if (duk_is_string(ctx, 0))
+                cwv_gl_prog_uniform_vec(g_gl_current_program, duk_get_string(ctx, 0), v, 4);
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "uniformMatrix4fv") == 0) {
+            if (duk_is_buffer_data(ctx, 2)) {
+                duk_size_t len = 0;
+                const float *m = (const float *)duk_get_buffer_data(ctx, 2, &len);
+                int mats = (int)(len / (sizeof(float) * 16u));
+                if (duk_is_string(ctx, 0))
+                    cwv_gl_prog_uniform_mat4(g_gl_current_program, duk_get_string(ctx, 0),
+                                             m, mats > 0 ? mats : 1);
+            }
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "viewport") == 0) {
+            cwv_gl_viewport(duk_to_int(ctx, 0), duk_to_int(ctx, 1),
+                            duk_to_int(ctx, 2), duk_to_int(ctx, 3));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "scissor") == 0) {
+            cwv_gl_scissor(1, duk_to_int(ctx, 0), duk_to_int(ctx, 1),
+                           duk_to_int(ctx, 2), duk_to_int(ctx, 3));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "enable") == 0 || strcmp(name, "disable") == 0) {
+            int cap = duk_to_int(ctx, 0);
+            int on = (name[0] == 'e');
+            if (cap == 0x0C11) cwv_gl_scissor(on, 0, 0, 0, 0);     /* SCISSOR_TEST */
+            if (cap == 0x0BE2) cwv_gl_blend(on, 0x0302, 0x0303);   /* BLEND */
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "blendFuncSeparate") == 0 || strcmp(name, "blendFunc") == 0) {
+            cwv_gl_blend(1, duk_to_int(ctx, 0), duk_to_int(ctx, 1));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "clearColor") == 0) {
+            cwv_gl_clear_color((float)duk_to_number(ctx, 0), (float)duk_to_number(ctx, 1),
+                               (float)duk_to_number(ctx, 2), (float)duk_to_number(ctx, 3));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "clear") == 0) {
+            cwv_gl_clear(duk_to_int(ctx, 0));
+            gl_mark_canvas_dirty(r);
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "createFramebuffer") == 0) {
+            gl_push_handle(ctx, cwv_gl_fbo_create(), "framebuffer"); return 1; }
+        if (strcmp(name, "framebufferTexture2D") == 0) {
+            cwv_gl_fbo_attach(gl_handle_id(ctx, 1), gl_handle_id(ctx, 3));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "bindFramebuffer") == 0) {
+            cwv_gl_bind_fbo(gl_handle_id(ctx, 1));
+            duk_push_undefined(ctx); return 1; }
+        if (strcmp(name, "drawArrays") == 0) {
+            cwv_gl_draw_arrays(duk_to_int(ctx, 0), duk_to_int(ctx, 1), duk_to_int(ctx, 2));
+            gl_mark_canvas_dirty(r);
+            duk_push_undefined(ctx); return 1; }
+    }
+
     /* Return values: enough for the runner to keep going, nothing more. */
     if (strcmp(name, "getShaderParameter") == 0 ||
         strcmp(name, "getProgramParameter") == 0) { duk_push_true(ctx); return 1; }
@@ -4026,12 +4211,22 @@ static duk_ret_t js_gl_method(duk_context *ctx) {
         return 1;
     }
     if (strcmp(name, "getAttribLocation") == 0) { duk_push_int(ctx, 0); return 1; }
-    if (strcmp(name, "getUniformLocation") == 0 ||
-        strcmp(name, "getExtension") == 0 ||
-        strcmp(name, "getActiveUniform") == 0 ||
+    if (strcmp(name, "getExtension") == 0) {
+        /* Honest "no": a truthy stub would have the runner call methods this
+         * context does not implement, which fails as a TypeError inside the
+         * game rather than as a clean fallback. */
+        duk_push_null(ctx); return 1;
+    }
+    if (strcmp(name, "getUniformLocation") == 0) {
+        /* The location object is the uniform's name: the fixed-function
+         * pipeline looks uniforms up by name when they are set. */
+        duk_dup(ctx, 1);
+        return 1;
+    }
+    if (strcmp(name, "getActiveUniform") == 0 ||
         strcmp(name, "getActiveAttrib") == 0 ||
         strcmp(name, "getSupportedExtensions") == 0) {
-        duk_push_object(ctx); return 1;    /* inert object: any use of it records */
+        duk_push_object(ctx); return 1;
     }
     if (strcmp(name, "createShader") == 0 || strcmp(name, "createProgram") == 0 ||
         strcmp(name, "createBuffer") == 0 || strcmp(name, "createTexture") == 0 ||
@@ -4050,6 +4245,7 @@ static duk_ret_t js_gl_method(duk_context *ctx) {
     duk_push_undefined(ctx);
     return 1;
 }
+
 
 static void gl_add_method(duk_context *ctx, int obj_idx, const char *name) {
     duk_push_string(ctx, name);
@@ -4162,6 +4358,14 @@ static duk_ret_t js_el_get_context(duk_context *ctx) {
         duk_get_prop_string(ctx, -1, stash_key);
         if (duk_is_object(ctx, -1)) { duk_remove(ctx, -2); return 1; }
         duk_pop(ctx);                       /* stash */
+        /* (124) With a real pipeline behind it, point drawing at this canvas's
+         * backing store and remember which node to mark dirty. */
+        if (cwv_gl_quality() > 0 && js_canvas_ensure(&r->nodes[idx])) {
+            g_gl_canvas_node = idx;
+            cwv_gl_target_canvas(r->nodes[idx].canvas_pixels,
+                                 r->nodes[idx].canvas_width,
+                                 r->nodes[idx].canvas_height);
+        }
         js_gl_push_context(ctx, idx, r->nodes[idx].canvas_width,
                            r->nodes[idx].canvas_height);
         duk_push_global_stash(ctx);

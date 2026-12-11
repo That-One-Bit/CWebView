@@ -22,6 +22,7 @@
 #include "core/cwv_renderer.h"
 #include "core/cwv_forced_exit.h"
 #include "core/cwv_log.h"
+#include "core/cwv_gl.h"
 #include "cwv_linux_internal.h"
 
 unsigned char *cwv_linux_fb = NULL;
@@ -262,6 +263,8 @@ int main(int argc, char **argv) {
         }
     }
 
+    cwv_log_write("webgl: %lu triangles, %lu pixels written",
+                  cwv_gl_triangles_drawn(), cwv_gl_pixels_written());
     cwv_log_write("shutdown clean");
     cwv_host_destroy(s_host);
     XDestroyImage(s_img);   /* frees cwv_linux_fb (it is the image data) */
