@@ -206,6 +206,7 @@ mkdir -p "$ROOT"
 SHARED_SOURCES="sources/shared/sources/core/cwv_backend.c \
 sources/shared/sources/core/cwv_mime.c \
 sources/shared/sources/core/cwv_cwi.c \
+sources/shared/sources/core/cwv_log.c \
 sources/shared/sources/core/cwv_cwa.c \
 sources/shared/sources/core/cwv_wav.c \
 sources/shared/sources/core/cwv_audio.c \

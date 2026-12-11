@@ -1,3 +1,32 @@
+## 2026-12-11 - Exit button is a menu control; every port keeps CWV.log
+
+- **No exit button over the page (122).** Corrected per David: the forced exit
+  is a menu control, not a page control. `cwv_forced_exit` no longer draws over
+  the page on any port; the Linux port's arming on load failure is gone, and its
+  header now states the contract - arm it only while a menu is open, disarm when
+  it closes, and it is the cut-down backup for the HTML-menu era, not a
+  permanent overlay. The native CWMenu keeps its own Exit button. Verified: with
+  a page that fails to load, the bottom-right pixel is the page background, so
+  nothing is drawn there.
+- **`cwv_log` is shared by every port (122).** `sources/shared/sources/core/
+  cwv_log.{c,h}` owns CWV.log: `cwv_log_open(dir)` creates it, `cwv_log_write`
+  appends and echoes to stderr, `cwv_log_console` records the page's own
+  `console.error`/`console.warn` and thrown-exception lines. The JS console
+  funnel calls it, so a build with no visible console still has a record.
+- **Linux writes CWV.log now (122).** It did not before; it only printed to
+  stderr. It opens `<app root>/CWV.log` at boot and records the boot banner,
+  viewport, load result and a clean-shutdown line, mirroring the Windows file.
+  Verified under Xvfb: the file contains the banner, `load failed: ...`, and
+  `shutdown clean`.
+- **Windows records the entry path (122).** `entry url:` and `entry path:` are
+  logged before the load attempt, so a runner that cannot see the folder
+  (a sandboxed Bottles install, for instance) says so in the log instead of
+  looking like a path bug.
+- **Build lists updated (122).** `cwv_log.c` added to the Windows, Wii and Vita
+  builds (Wii U globs the shared tree), to `build-linux.sh`, and to the 14
+  desktop gates that compile the engine standalone.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-11 - Linux joins build.sh, and reads the same manifest as Windows
 
 - **`linux` is a first-class target (121).** `./build.sh linux` and

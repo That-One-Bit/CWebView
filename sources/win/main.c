@@ -25,7 +25,8 @@
 #include "core/cwv_platform.h"
 #include "cwv_win_internal.h"
 #include "core/cwv_host.h"
-#include "core/cwv_renderer.h"      /* CwvCursorInfo - CSS-aware WM_SETCURSOR */
+#include "core/cwv_renderer.h"
+#include "core/cwv_log.h"      /* CwvCursorInfo - CSS-aware WM_SETCURSOR */
 #include "menu/cwv_menu_ui.h"
 #include "menu/native_menu_templates.h"
 
@@ -75,6 +76,9 @@ static void win_runtime_log(const char *fmt, ...)
     _snprintf(path, sizeof(path), "%s/CWV.log", s_app_dir);
     cwv_file_append(path, line, (size_t)len);
 }
+
+/* (122) The shared log writes to the same file and also echoes to the debug
+ * output, so page console errors reach CWV.log on every port. */
 
 
 /* ---- menu glue: CwvMenuPaint + CwvMenuPlatformOps over the seam ---- */
@@ -316,6 +320,7 @@ static void menu_poll_url(void)
     url[o] = 0;
     if (!o) return;
     if (cwv_host_load(s_host, url) == 0) {
+        win_runtime_log("loaded: %s", url);
         cwv_menu_ui_record_page(&s_menu);
         cwv_menu_ui_close(&s_menu);
     } else {
@@ -817,6 +822,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
 
     cwv_console_init();
     win_runtime_log("--- CWebView for Windows boot ---");
+    /* Point the shared log at the same folder so the page's console errors and
+     * warnings land in this app's CWV.log. */
+    (void)cwv_log_open(s_app_dir[0] ? s_app_dir : ".");
     win_runtime_log("app root: %s", s_app_dir[0] ? s_app_dir : "(none)");
 
     memset(&wc, 0, sizeof(wc));
@@ -900,6 +908,12 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     }
 
     snprintf(entry_url, sizeof(entry_url), "%s/%s", url_root, page);
+    /* (122) Log the URL and the physical path before the attempt: a sandboxed
+     * runner (Flatpak Bottles, for one) can hide the folder, and then "the page
+     * did not load" is a permissions story rather than a path bug.  Having the
+     * exact path in CWV.log answers that at once. */
+    win_runtime_log("entry url: %s", entry_url);
+    win_runtime_log("entry path: %s/%s", s_app_dir[0] ? s_app_dir : ".", page);
     if (cwv_host_load(s_host, entry_url) != 0)
         win_runtime_log("initial page load failed: %s (%s)",
                         cwv_host_last_error(s_host), entry_url);

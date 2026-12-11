@@ -6,6 +6,7 @@ gcc -std=gnu11 -O1 -Wall -I desktop_test/stubs -I sources/shared/sources \
   -DCWV_APP_DATA_DIR='"CWV00001"' \
   desktop_test/harness_layout.c desktop_test/stub_impl.c desktop_test/cwv_platform_stub.c \
   sources/shared/sources/core/cwv_backend.c \
+  sources/shared/sources/core/cwv_log.c \
   sources/shared/sources/core/cwv_audio.c \
   sources/shared/sources/core/cwv_cwa.c \
   sources/shared/sources/core/cwv_wav.c \

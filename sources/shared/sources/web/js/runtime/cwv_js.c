@@ -83,6 +83,7 @@
  */
 
 #include "core/cwv_renderer.h"
+#include "core/cwv_log.h"
 #include "core/cwv_font8x8.h"
 #include "core/cwv_platform.h"
 #include "core/cwv_audio.h"
@@ -220,6 +221,7 @@ static void js_console_add(CwvJs *js, const char *level, const char *msg) {
     int slot;
     char line[VW_CONSOLE_LINE];
     if (!js) return;
+    cwv_log_console(level, msg);   /* (122) same funnel as the on-screen console */
     /* build the full line first so repeat detection compares identically
      * formatted text (level prefix included) */
     snprintf(line, VW_CONSOLE_LINE, "%.8s: %.240s", level, msg);
@@ -265,7 +267,7 @@ static void js_console_add(CwvJs *js, const char *level, const char *msg) {
 /* Public: add a line from the C side (image loader diagnostics). */
 void js_console_add_line(CwvRenderer *r, const char *level, const char *msg) {
     if (!r || !r->js || !level || !msg) return;
-    js_console_add(r->js, level, msg);
+    js_console_add(r->js, level, msg);   /* js_console_add writes the log */
 }
 
 /* Format the whole console into `out` (for the test harness / debugging). */

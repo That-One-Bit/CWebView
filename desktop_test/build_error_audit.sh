@@ -7,7 +7,8 @@ cd "$(dirname "$0")"
 
 CC=${CWV_CC:-gcc}
 INC="-I stubs -I ../sources/shared/sources -DCWV_APP_DATA_DIR='\"CWV00001\"'"
-SRC="error_audit_test.c stub_impl.c cwv_platform_stub.c ../sources/shared/sources/core/cwv_backend.c ../sources/shared/sources/core/cwv_audio.c ../sources/shared/sources/core/cwv_cwa.c ../sources/shared/sources/core/cwv_wav.c ../sources/shared/sources/web/css/cwv_css.c ../sources/shared/sources/web/html/cwv_html.c ../sources/shared/sources/web/js/runtime/cwv_js.c ../sources/shared/sources/core/cwv_broken_image.c ../sources/shared/sources/menu/cwmenu_api.c ../sources/shared/sources/menu/native_menu_templates.c ../sources/shared/sources/web/typescript/cwv_ts_core.c ../sources/shared/sources/web/js/modern/cwv_es2015_core.c \
+SRC="error_audit_test.c stub_impl.c cwv_platform_stub.c ../sources/shared/sources/core/cwv_backend.c ../sources/shared/sources/core/cwv_audio.c ../sources/shared/sources/core/cwv_cwa.c ../sources/shared/sources/core/cwv_wav.c ../sources/shared/sources/web/css/cwv_css.c ../sources/shared/sources/web/html/cwv_html.c ../sources/shared/sources/web/js/runtime/cwv_js.c ../sources/shared/sources/core/cwv_broken_image.c \
+    ../sources/shared/sources/core/cwv_log.c ../sources/shared/sources/menu/cwmenu_api.c ../sources/shared/sources/menu/native_menu_templates.c ../sources/shared/sources/web/typescript/cwv_ts_core.c ../sources/shared/sources/web/js/modern/cwv_es2015_core.c \
 ../sources/shared/sources/web/js/modern/cwv_es2015_lib.c \
 ../sources/shared/sources/web/js/modern/cwv_es2016_lib.c \
 ../sources/shared/sources/web/js/modern/cwv_es2017_lib.c \

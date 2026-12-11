@@ -21,6 +21,7 @@
 #include "core/cwv_host.h"
 #include "core/cwv_renderer.h"
 #include "core/cwv_forced_exit.h"
+#include "core/cwv_log.h"
 #include "cwv_linux_internal.h"
 
 unsigned char *cwv_linux_fb = NULL;
@@ -147,13 +148,24 @@ int main(int argc, char **argv) {
     XMapWindow(s_dpy, s_win);
 
     cwv_platform_set_app_root("file:///app0", root);
+    /* Same file name and location convention as the Windows port: CWV.log
+     * beside the app, so a bug report can just attach it. */
+    if (cwv_log_open(root) == 0) {
+        cwv_log_write("--- CWebView for Linux boot ---");
+        cwv_log_write("app root: %s", root);
+        cwv_log_write("viewport: %dx%d", width, height);
+    } else {
+        fprintf(stderr, "CWebView: cannot write CWV.log in %s (continuing)\n", root);
+    }
     s_host = cwv_host_create(width, height);
     if (!s_host) { fprintf(stderr, "CWebView: host creation failed\n"); return 1; }
     if (cwv_host_load(s_host, url) != 0) {
-        fprintf(stderr, "CWebView: could not load %s\n", url);
-        /* Nothing to browse: keep the window useful by offering the way out
-         * instead of a blank frame. */
-        cwv_forced_exit_arm(width, height);
+        /* No exit button over the page: the way out of a page is the menu,
+         * exactly as on the consoles.  Desktop users also have the window. */
+        cwv_log_write("load failed: %s", url);
+        fprintf(stderr, "CWebView: could not load %s (see CWV.log)\n", url);
+    } else {
+        cwv_log_write("loaded: %s", url);
     }
 
     while (s_running) {
@@ -198,11 +210,6 @@ int main(int argc, char **argv) {
                     cwv_host_pointer_event(s_host, ev.xmotion.x, ev.xmotion.y, 0);
                     break;
                 case ButtonPress:
-                    if (cwv_forced_exit_armed() &&
-                        cwv_forced_exit_pointer(ev.xbutton.x, ev.xbutton.y, 1)) {
-                        s_running = 0;
-                        break;
-                    }
                     if (ev.xbutton.button == Button4)
                         cwv_host_scroll_by(s_host, -48.0f);
                     else if (ev.xbutton.button == Button5)
@@ -211,11 +218,6 @@ int main(int argc, char **argv) {
                         cwv_host_pointer_event(s_host, ev.xbutton.x, ev.xbutton.y, 1);
                     break;
                 case ButtonRelease:
-                    if (cwv_forced_exit_armed() &&
-                        cwv_forced_exit_pointer(ev.xbutton.x, ev.xbutton.y, 0)) {
-                        s_running = 0;
-                        break;
-                    }
                     if (ev.xbutton.button != Button4 && ev.xbutton.button != Button5)
                         cwv_host_pointer_event(s_host, ev.xbutton.x, ev.xbutton.y, 0);
                     break;
@@ -226,7 +228,6 @@ int main(int argc, char **argv) {
 
         cwv_host_update(s_host);
         cwv_host_draw(s_host);
-        cwv_forced_exit_draw();
         present();
 
         /* Headless capture: run N frames, write the framebuffer as a PPM and
@@ -261,6 +262,7 @@ int main(int argc, char **argv) {
         }
     }
 
+    cwv_log_write("shutdown clean");
     cwv_host_destroy(s_host);
     XDestroyImage(s_img);   /* frees cwv_linux_fb (it is the image data) */
     XFreeGC(s_dpy, s_gc);

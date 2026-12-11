@@ -7,9 +7,16 @@
  * a drawn button, hit-tested against pointer input, with no menu system
  * behind it.
  *
- * The port owns the decision to arm it (page failed to load, menu page
- * missing, engine error) and the actual quit.  This module only draws,
- * hit-tests and reports.
+ * IMPORTANT - where it belongs on screen (David, 2026-12-11): it is a menu
+ * control, not a page control.  Nothing here draws over the page: a port arms
+ * it only while its menu is open, and disarms it when the menu closes.  The
+ * native CWMenu draws its own Exit button and keeps doing so; this module is
+ * the cut-down replacement for the era when the menu is an HTML page, so a
+ * broken menu page still leaves a way out.  It must never be armed while the
+ * user is simply browsing.
+ *
+ * The port owns the decision to arm it (menu open, menu page failed) and the
+ * actual quit.  This module only draws, hit-tests and reports.
  */
 #ifndef CWV_FORCED_EXIT_H
 #define CWV_FORCED_EXIT_H
