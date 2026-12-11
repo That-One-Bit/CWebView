@@ -1,3 +1,37 @@
+## 2026-12-10 - A Linux port: X11 window, software framebuffer
+
+The third development target. `sources/linux/` implements the console seam for
+a desktop Linux machine, and it renders mLIFF on the first run.
+
+- **`sources/linux/cwv_platform.c` (116).** The whole seam in software: files
+  through POSIX calls, textures as top-down RGBA8, libpng for PNG, the shared
+  BMP and CWI decoders for those containers, and the shared 8x8 font for text.
+  Drawing is rectangle/circle/texture rasterisation into one 32-bit XRGB8888
+  framebuffer with alpha blending and rect clipping.
+- **`sources/linux/main.c` (116).** One X11 window, `XPutImage` to present,
+  keyboard mapped to console buttons (arrows to the D-pad, Space to A,
+  Backspace to B, X to X, Z to Y, Q/E to L/R, Return to START, Tab to SELECT),
+  pointer motion and clicks, wheel to scroll, and auto-repeat filtered so a
+  page sees one keydown and one keyup per press.
+- **Headless capture (116).** `--frames N --screenshot out.ppm` runs N frames,
+  writes the framebuffer and exits. That is how the port is verified here, under
+  Xvfb, and it is the cheapest way to see what the renderer produced on any
+  machine.
+- **`sources/build-linux.sh` (116)** builds it with the same progressive
+  percentage output as the other ports, checks for libX11 and libpng with a
+  message naming the package, and writes a `run.sh` wrapper.
+- **Verified:** builds clean, links, runs under Xvfb, loads
+  `file:///app0/index.html` from the mLIFF fixture and renders its UI (dark
+  background, grey text, the mod menu's accent colour) in 300 frames.
+- **Deliberately not there yet:** audio, network, the on-screen keyboard and
+  rotated texture draws are stubbed or approximated, and the native CWMenu is
+  not wired into this port. Text uses the 8x8 bitmap font, so a TTF-heavy page
+  will look coarse until freetype is added.
+- **New gate:** `build_linux_gate.sh` compiles both Linux sources with
+  `-Werror`, and skips (rather than fails) where X11 or libpng headers are
+  absent, since a machine without them says nothing about the port.
+- Gates: 34 green, `FAILURES=0`.
+
 ## 2026-12-09 - Vita link: libcurl and libcrypto need POSIX threads
 
 Reported from a real Vita build on the user's machine: `libcurl.a` and
