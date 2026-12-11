@@ -198,10 +198,10 @@ int main(void) {
         }
         printf("canvas changes   : %s\n", h1 == h2 ? "NO (nothing drawn)" : "yes");
         printf("canvas draw calls: %lu total, last target node %d\n"
-               "  rect=%lu image=%lu text=%lu fill=%lu clear=%lu\n",
+               "  rect=%lu image=%lu (surface %lu, page %lu) text=%lu fill=%lu clear=%lu\n",
                js_canvas_op_count(), g_cwv_last_canvas_node,
-               g_cwv_ops_rect, g_cwv_ops_image, g_cwv_ops_text,
-               g_cwv_ops_fill, g_cwv_ops_clear);
+               g_cwv_ops_rect, g_cwv_ops_image, g_cwv_img_surface,
+               g_cwv_img_page, g_cwv_ops_text, g_cwv_ops_fill, g_cwv_ops_clear);
     {
         int raf_pending = 0, timers_pending = 0;
         raf_pending = js_pending_raf(r);

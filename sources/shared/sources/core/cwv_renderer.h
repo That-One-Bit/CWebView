@@ -662,6 +662,7 @@ unsigned long js_canvas_op_count(void);          /* (110) canvas draw calls */
 extern int g_cwv_last_canvas_node;                /* (114) last draw target */
 extern unsigned long g_cwv_ops_rect, g_cwv_ops_image, g_cwv_ops_text,
                      g_cwv_ops_fill, g_cwv_ops_clear;   /* (114) per-op */
+extern unsigned long g_cwv_img_surface, g_cwv_img_page;     /* (117) image sources */
 void js_harvest_and_run(CwvRenderer *r);            /* after parse_html() */
 void js_tick(CwvRenderer *r);                        /* timers, once/frame */
 int  js_eval(CwvRenderer *r, const char *javascript);/* run source now */

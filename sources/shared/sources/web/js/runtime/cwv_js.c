@@ -1325,6 +1325,10 @@ static int g_cwv_drawimage_warn = 0;   /* (114) first few misses only */
  * different bug from one whose sprites are blitted but invisible. */
 unsigned long g_cwv_ops_rect = 0, g_cwv_ops_image = 0, g_cwv_ops_text = 0,
               g_cwv_ops_fill = 0, g_cwv_ops_clear = 0;
+/* (117) drawImage sources split by size: a full-frame composite is about the
+ * viewport, a texture-page blit is much wider.  Telling them apart says whether
+ * sprites are drawn into the surface at all. */
+unsigned long g_cwv_img_surface = 0, g_cwv_img_page = 0;
 
 static CwvNode *js_canvas_node(duk_context *ctx, CwvRenderer **renderer) {
     CwvRenderer *r = js_get_renderer(ctx);
@@ -2765,6 +2769,8 @@ static duk_ret_t js_canvas_draw_image(duk_context *ctx) {
                  argc > 8 ? duk_to_number(ctx,8) : -1.0);
         js_console_add(r->js, "hint", note);
     }
+    if (swidth > 900 || sheight > 900) g_cwv_img_page++;
+    else g_cwv_img_surface++;
     if (argc == 3) {
         dx=duk_to_number(ctx,1); dy=duk_to_number(ctx,2);
         sw=swidth; sh=sheight; dw=sw; dh=sh;

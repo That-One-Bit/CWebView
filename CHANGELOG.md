@@ -1,3 +1,35 @@
+## 2026-12-10 - Forced exit kept, CWMenu set aside, and no texture blits
+
+Three things: the exit button that must never go away, the start of the CWMenu
+extraction, and a hard fact about why mLIFF is still black.
+
+- **`cwv_forced_exit` (117).** The one piece of CWMenu that stays in the core:
+  `sources/shared/sources/core/cwv_forced_exit.{c,h}` draws a labelled button
+  bottom-right, hit-tests it, and activates on release over it, with no menu
+  system behind it and no allocation. It draws through the platform seam, so it
+  works on every port. The Linux port arms it when a page fails to load and
+  quits on click; verified under Xvfb (red button, white EXIT label, click
+  exits). Ports decide when to arm it, and the Wii keeps its always-visible
+  Exit rule.
+- **New gate `build_forced_exit_test.sh` (117).** Compiles it with `-Werror`
+  and checks the behaviours that matter: nothing when disarmed, a visible label
+  when armed, activation only on release over the button, and no activation
+  when the press started elsewhere or dragged off.
+- **CWMenu extracted to `deprecated/cwmenu/` (117).** The native screens, the
+  CWM script runtime, the templates, `default.cwm`/`extras.cwm`, the DSL docs
+  and the four menu gates now live there with a README explaining what replaced
+  them and what deliberately did not move. A standalone archive is delivered
+  separately for a deprecated GitHub repository. **Not yet removed from the
+  build:** four ports and four gates still reference it, and that surgery needs
+  its own pass rather than a rushed one.
+- **mLIFF: zero texture-page blits (117).** drawImage calls are now split by
+  source size. Over a run: 449 image calls, **449 surface composites, 0 page
+  blits**. The game composites its surface to the screen every frame and never
+  once blits a texture page into that surface, so its sprite and tile layers
+  draw nothing at all. That rules out our blitting path: the failure is in the
+  game's layer setup, not in canvas drawing.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-10 - A Linux port: X11 window, software framebuffer
 
 The third development target. `sources/linux/` implements the console seam for
