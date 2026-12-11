@@ -24,4 +24,12 @@ gcc -c -O1 -Wall -Wextra -Wno-unused-parameter -Werror \
 gcc -c -O1 -Wall -Wextra -Wno-unused-parameter -Werror \
   -I sources/linux -I sources/shared/sources \
   -o "$OUT/main.o" sources/linux/main.c || { echo "FAIL: main.c"; exit 1; }
-echo "PASS: Linux port compiles clean (-Werror)"
+# The root wrapper must resolve the new target, by name and by menu number.
+RESOLVED="$(bash build.sh --resolve linux 2>/dev/null || true)"
+[[ "$RESOLVED" == */sources/build-linux.sh ]] || {
+  echo "FAIL: build.sh --resolve linux returned '$RESOLVED'"; exit 1; }
+RESOLVED_NUM="$(bash build.sh --resolve 5 2>/dev/null || true)"
+[[ "$RESOLVED_NUM" == */sources/build-linux.sh ]] || {
+  echo "FAIL: build.sh --resolve 5 returned '$RESOLVED_NUM'"; exit 1; }
+
+echo "PASS: Linux port compiles clean (-Werror) and build.sh resolves it"

@@ -1,3 +1,24 @@
+## 2026-12-11 - Linux joins build.sh, and reads the same manifest as Windows
+
+- **`linux` is a first-class target (121).** `./build.sh linux` and
+  `./build.sh 5` both resolve to `sources/build-linux.sh`; `all` now includes it
+  after windows, and the usage text and menu list it.
+- **`sources/build-linux.sh` rewritten to mirror build-windows.sh (121).** It
+  reads the manifest for `name`, `version`, `webpage`, `webappDirectory`,
+  `cwv-args` and the architecture matrix, stages the web content into
+  `build/linux/web` so the runtime layout matches the other ports, writes
+  `run.sh` against the staged content, and keeps the progressive percentage
+  output. New flags: `--webapp DIR`, `--arch LIST`, `-y`, `--debug`.
+- **Architectures (121).** `linuxArchitectures` (or `linux.architectures`)
+  accepts the same names and aliases as the Windows key: x64, x86, arm32,
+  arm64. This port builds natively, so the host architecture is built, x86 is
+  also built on an x64 host when `-m32` works, and anything without a toolchain
+  is skipped with a one-line reason rather than failing the build.
+- **Verified:** `./build.sh linux` runs end to end, staging 11 content files and
+  producing `build/linux/CWebView`, and `build_linux_gate.sh` now also asserts
+  that the wrapper resolves the target by name and by number.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-10 - Why the sprites never draw: the sprite table is empty
 
 The draw-pass probe found the actual cause, and it is not in our canvas code.

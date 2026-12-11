@@ -6,6 +6,7 @@
 #   ./build.sh WII               uppercase name
 #   ./build.sh 2                 by number
 #   ./build.sh all               every platform, in order, with a summary
+#   ./build.sh linux             the Linux desktop port (X11 + libpng)
 #   ./build.sh init              scaffold a new app (asks about every key)
 #   ./build.sh [target] -y ...   extra args pass through to the script
 #
@@ -17,7 +18,7 @@ source "$ROOT/tools/cwv_term.sh"
 
 # ---- target grammar: number / lowercase / uppercase ----------------------
 # Order = the menu shown below; numbers are stable API now.
-TARGETS=(vita wii wiiu windows)
+TARGETS=(vita wii wiiu windows linux)
 
 resolve_target() {
   local q="${1:-}" i t
@@ -42,9 +43,13 @@ usage() {
   cat <<'USAGE'
 Usage: ./build.sh [target] [extra args...]
 
-  target:  vita | wii | wiiu | windows | all | init
-           (any case: WII, Vita, WINDOWS also work)
-           or the menu number: 1=vita 2=wii 3=wiiu 4=windows 5=all
+  target:  vita | wii | wiiu | windows | linux | all | init
+           (any case: WII, Vita, WINDOWS, LINUX also work)
+           or the menu number: 1=vita 2=wii 3=wiiu 4=windows 5=linux 6=all
+
+  linux builds the X11 desktop port and reads the same manifest as the
+  others (name, version, webpage, webappDirectory, cwv-args, and
+  linuxArchitectures for the architecture matrix).
            no target + a terminal = interactive menu
            (the prompt takes extra args too: "vita -y" == build.sh vita -y)
 
