@@ -45,6 +45,7 @@ Usage: ./build.sh [target] [extra args...]
 
   target:  vita | wii | wiiu | windows | linux | all | init
            (any case: WII, Vita, WINDOWS, LINUX also work)
+           several targets may be given: ./build.sh linux windows
            or the menu number: 1=vita 2=wii 3=wiiu 4=windows 5=linux 6=all
 
   linux builds the X11 desktop port and reads the same manifest as the
@@ -200,7 +201,10 @@ PY
 }
 
 # ---- dispatch -------------------------------------------------------------
-main() {
+# run_one builds exactly one platform.  The multi-target front end below calls
+# it once per platform, which is why it takes the target as its first argument
+# and never parses the command line itself.
+run_one() {
   local target="${1:-}" ; shift || true
   # Normalize the web-content override centrally so the same flag works on
   # every platform, including Windows and Wii (which historically differed).
@@ -265,7 +269,76 @@ main() {
 
   local resolved
   resolved="$(resolve_target "$target")" || { cwv_err "unknown target: '$target'"; usage >&2; exit 1; }
-  exec bash "$(script_for "$resolved")" "$@"
+  bash "$(script_for "$resolved")" "$@"
+}
+
+# ---- multi-platform front end --------------------------------------------
+# ./build.sh linux windows vita     builds each, in the order given
+# ./build.sh all                    every platform (unchanged)
+# Anything that is not a target or an "all" is forwarded to the port scripts,
+# so -y, --debug and --webapp DIR keep working with one or many targets.
+main() {
+  local -a args=("$@")
+  local -a targets=() rest=()
+  local i=0 n=$# arg
+
+  while (( i < n )); do
+    arg="${args[i]}"
+    case "$arg" in
+      --webapp)      rest+=("$arg" "${args[i+1]:-}"); i=$((i+2)); continue ;;
+      --webapp=*)    rest+=("$arg"); i=$((i+1)); continue ;;
+      init|--help|-h|--resolve)
+                     run_one "${args[@]}"; return $? ;;
+      all)           targets+=("all"); i=$((i+1)); continue ;;
+      *)
+        if resolve_target "$arg" >/dev/null 2>&1; then
+          targets+=("$arg")
+        else
+          rest+=("$arg")
+        fi ;;
+    esac
+    i=$((i+1))
+  done
+
+  # No target: keep the old behaviour (interactive menu, or usage).
+  if (( ${#targets[@]} == 0 )); then
+    run_one "${rest[@]}"
+    return $?
+  fi
+
+  # "all" expands to every platform; duplicates are dropped, order kept.
+  local -a order=()
+  local t u seen
+  for t in "${targets[@]}"; do
+    if [[ "${t,,}" == "all" ]]; then
+      for u in "${TARGETS[@]}"; do
+        seen=0
+        for t in "${order[@]:-}"; do [[ "$t" == "$u" ]] && seen=1; done
+        (( seen )) || order+=("$u")
+      done
+    else
+      u="$(resolve_target "$t")"
+      seen=0
+      for t in "${order[@]:-}"; do [[ "$t" == "$u" ]] && seen=1; done
+      (( seen )) || order+=("$u")
+    fi
+  done
+
+  if (( ${#order[@]} == 1 )); then
+    run_one "${order[0]}" "${rest[@]}"
+    return $?
+  fi
+
+  local -a results=()
+  local rc=0
+  for t in "${order[@]}"; do
+    echo; cwv_head "=== $t ==="
+    if run_one "$t" "${rest[@]}"; then results+=("$t: ${C_GRN}ok${C_OFF}")
+    else results+=("$t: ${C_RED}FAILED${C_OFF}"); rc=1; fi
+  done
+  echo; cwv_head "Summary"
+  printf '  %b\n' "${results[@]}"
+  return "$rc"
 }
 
 main "$@"

@@ -1,10 +1,10 @@
 # CWebView — Agent Handoff
 
-**Last updated:** 2026-11-26
-**Repository baseline:** `5ef8abe` — `103: document.createElement with detached nodes, synchronous XMLHttpRequest, paint skips detached nodes`
-**Latest build:** 103 (33 desktop gates green)
+**Last updated:** 2026-12-12
+**Repository baseline:** build 125
+**Latest build:** 125 (35 desktop gates green)
 **Project:** CWebView (CWV)
-**Primary targets:** PS Vita, Wii U, Wii, Windows
+**Primary targets:** PS Vita, Wii U, Wii, Windows, Linux (desktop)
 
 This document is the starting point for an agent continuing CWebView. It describes the product, architecture, verified implementation, experimental/unfinished work, constraints, and the recommended next tasks. It is intended to replace the older chronological handoff notes; use `CHANGELOG.md` for history and the focused documents listed below for implementation details.
 
@@ -110,13 +110,14 @@ The canonical source map is `docs/SOURCE_MAP.md`; the shared-source layout is al
 | PS Vita | Native Vita/vita2d path; primary target | SceAudio output port + worker thread implemented | Hardware playback and full native SDK validation still required |
 | Wii U | wut + SDL2 path; secondary target | SDL queued audio implemented | Loop handling and live volume need work; physical validation required |
 | Wii | libogc + GRRLIB path | **Stub only** | Native audio backend is a high-priority gap |
-| Windows | Win32/GDI/WIC path | WinMM waveOut implemented | Windows cross-build was not run in the latest handoff because MinGW was unavailable; test x64 and ARM64 |
+| Windows | Win32/GDI/WIC path | WinMM waveOut implemented | Cross-builds x86, x64, arm32 and arm64 from the manifest; `--frames N --screenshot out.ppm` gives headless capture |
+| Linux | X11 window + software framebuffer, libpng only | **Stub** | Added in build 116 and now a first-class `./build.sh linux` target; audio, network and IME are stubbed. Tested under Xvfb |
 
 Desktop gates use stubs. A passing gate demonstrates source/API compatibility against those stubs, not a successful target SDK build or a real hardware test. Do not use Cemu as the main Wii U validation target; prioritize actual Wii U hardware and the user's devkitPro setup.
 
-### Platform targets beyond the current four
+### Platform targets beyond the current five
 
-Android, Switch homebrew, Unix-like systems, and Linux are documented as possible future ports in `docs/PORT_ROADMAP.md`. They are not current implementation priorities unless the user changes direction. Do not let speculative ports delay the active audio/language/WebGL/video roadmap.
+Android and Switch homebrew are documented as possible future ports in `docs/PORT_ROADMAP.md`. Linux is no longer speculative: it is implemented and gated. Do not let the remaining speculative ports delay the active audio/language/WebGL/video roadmap.
 
 ---
 
@@ -167,6 +168,88 @@ which is how each new blocker was found.
 
 Run it after every engine change that touches JS, resources, or input: it is the
 fastest signal on whether the game moved forward.
+
+---
+
+## 4c. Work completed since the last handoff (builds 104–125)
+
+Twenty-two builds of engine work, driven by one goal: run a GameMaker HTML5
+export (mLIFF) unmodified, and keep every fix general to that class of export
+rather than to one game.
+
+**JavaScript and pages**
+
+- Duktape stack traces on uncaught errors and thrown values: every failure now
+  names file, line and column instead of "unexpected type".
+- `document.createElement` returns real nodes (detached ones are skipped by
+  layout), element identity is stable, `img.onload`/`onerror` fire.
+- Synchronous `XMLHttpRequest`, `fetch` with a next-tick path, `localStorage`,
+  `performance.now()`, `devicePixelRatio`, `navigator` (platform, userAgent,
+  vendor, language, maxTouchPoints, honest stubs for onLine and
+  hardwareConcurrency).
+- Real wall-clock timing: timers and `Date` no longer run on CPU time, which had
+  made animation and fade logic advance far too slowly.
+
+**Canvas and images**
+
+- Canvas 2D behind `beta-enable-canvas`: paths, transforms, text, gradients,
+  composite operations, `toDataURL`.
+- **`data:` URL images were being truncated** by the path resolver's 1024-byte
+  buffer (build 123). Embedded base64 texture pages failed as "PNG chunk extends
+  beyond input". Fixed; data URLs now go straight to the decoder.
+- Image decode failures are reported with the URL, not silently.
+
+**WebGL (the current thread)**
+
+- `beta-enable-webgl` first shipped as a *recorder* (build 123): it answers
+  plausibly, logs the first use of every method, and draws nothing. Measured
+  surface for a real export: **51 methods, 5 shaders**, no `drawElements`, no
+  instancing, one `getExtension` call. That measurement is in
+  `docs/GAMEMAKER_HTML5.md` and is the scope of the real implementation.
+- `core/cwv_gl.{c,h}` (build 124) is a fixed-function software rasteriser
+  covering exactly that surface: textures, buffers, programs with named
+  attribute roles, uniforms, framebuffer objects, viewport, scissor, blending,
+  clear, `drawArrays` for triangles and strips. Fixed-size tables, no per-frame
+  allocation. Chosen over vitaGL/Mesa because performance and tunability matter
+  more than shader fidelity.
+- `webgl-quality=off|fast|normal|high` (or 0-3, default normal) and
+  `webgl-space=clip|pixels` are cwv-args knobs read by the pipeline itself.
+- **Clip mapping solved (build 125):** the runner sends five matrices that are a
+  view transform, not a projection, so mapping them to the viewport put every
+  triangle off-screen. Composition now follows the shader's order
+  (`matrices[n-1] * ... * matrices[0]`) and the pipeline decides from the first
+  transformed vertex whether the export sends clip space or pixels. Result:
+  976–1912 triangles and 29–57 million pixels per run, into the visible canvas.
+- Two bugs found on the way, both general: GL handles must be JS objects (the
+  runner stores bookkeeping on them), and attribute locations must be assigned
+  per name (returning 0 for everything collapsed all attributes onto one slot).
+- Drawing follows the context it was made on, so a page with several canvases
+  (GameMaker keeps an offscreen one) paints the right one.
+
+**Desktop ports**
+
+- Linux added (build 116): X11 + software framebuffer, libpng, shared 8x8 font.
+  Headless verification is `--frames N --screenshot out.ppm` under Xvfb.
+- Windows gained the same `--frames`/`--screenshot` capture (build 118).
+- `build.sh` now takes several platforms in one command
+  (`./build.sh linux windows`), and both ports read the manifest for name,
+  version, webpage, webappDirectory, cwv-args and their architecture matrix.
+- Linux path bugs fixed (build 125): a relative `--root` was resolved against the
+  caller's working directory, the content root was never made absolute, and
+  CWV.log was written into the content directory (read-only on a packaged
+  build) instead of next to the executable.
+
+**Logging**
+
+- `core/cwv_log.{c,h}` owns CWV.log on every port. It records boot, load
+  results, shutdown, and the page's own `console.error`/`console.warn` and
+  thrown exceptions. Windows logs next to the .exe, Linux next to the binary.
+
+**Menus and policy**
+
+- The exit control is a CWMenu control, never an always-drawn page button.
+  `cwv_forced_exit` remains as the cut-down backup for the HTML-menu era and
+  must only be armed while a menu is open.
 
 ---
 
@@ -322,24 +405,23 @@ Video should follow WebGL in the current roadmap unless the user reprioritizes. 
 
 The next agent should work in this order unless new user instructions supersede it.
 
-### Task 0 — Keep pushing mLIFF to boot (current active thread)
+### Task 0 — Make the game actually visible (current active thread)
 
-The game loads and executes its scripts now. It stops at
-`TypeError: unexpected type` inside `Lost.js`, with **no file or line**. That is
-a tooling gap, not a game bug:
+The export now runs, registers its texture pages, issues `drawArrays`, and the
+software rasteriser fills the canvas with the game's own drawing. The frame is
+still black, and that is now a game-state question, not a pipeline one.
 
-1. **Add a duktape stack trace on uncaught script errors.** `js_run_source` and
-   the `pcall` sites currently log `duk_safe_to_string`, which is the message
-   only. Push `duk_push_error_object`-style `stack` (or
-   `duk_get_prop_string(-1, "stack")`) into the console line so every failure
-   names file, line and column. Do this first: it converts every later blocker
-   from guesswork into a location.
-2. Re-run `build_liff_boot_test.sh` and fix the blocker it names. Expect, in
-   rough order: `Image`/`onload` semantics, `Audio` element methods, WebGL
-   context creation returning null cleanly so the game takes its Canvas 2D
-   fallback, and `performance`/timer edge cases.
-3. Keep the mod as the input path. Do not re-enable a global keyboard shim for
-   this game.
+1. Confirm whether sprites register now that a GL context exists: probe
+   `_Yy._Zy(sprite_index)` for each live instance (method recorded in
+   `docs/GAMEMAKER_HTML5.md`). Before WebGL it returned null, which made every
+   sprite draw skip silently.
+2. If sprites register, find what `rm_Title` draws and why the result is black:
+   the room has 8 layer slots with one visible and 3 live instances.
+3. Keep using `desktop_test/liff_boot_test` for the fast signal, and the Linux
+   build with `--frames`/`--screenshot` for a real frame.
+4. Performance is the next question after visibility: measure a real gameplay
+   frame on Vita, and if fill rate is the wall, put a GXM backend behind the
+   `cwv_gl` interface rather than adopting vitaGL wholesale.
 
 ### Task 0b — Page modes (None / Browser / App / Cursor)
 
@@ -445,7 +527,7 @@ For native builds, use the developer's installed VitaSDK, devkitPro/wut, devkitP
 
 ---
 
-## 9b. Open issues and known gaps (as of build 103)
+## 9b. Open issues and known gaps (as of build 125)
 
 - **LIFF stops at `TypeError: unexpected type`** in `Lost.js` with no location.
   Fix the error reporting first (Task 0.1); do not guess at the cause.
@@ -471,6 +553,24 @@ For native builds, use the developer's installed VitaSDK, devkitPro/wut, devkitP
   Worth a hardware check.
 - **Hardware validation is still outstanding** for everything in this section:
   all of it was verified through desktop gates and the headless boot harness.
+
+---
+
+### Gaps as of build 125
+
+- **mLIFF renders black.** The pipeline draws; the game's own content does not
+  appear. Next probe is sprite registration (see Task 0).
+- **No audio on Wii or Linux.** Wii audio is still a stub; the Linux port stubs
+  audio, network and IME. Vita has SceAudio, Wii U has SDL queued audio.
+- **No video playback** anywhere.
+- **No WebAssembly**, so any page using ffmpeg.wasm or a similar wasm tool
+  cannot run regardless of host-side tooling.
+- **The HTML CWMenu is still a proposal** (`docs/MENU_HTML.md`); the native menu
+  is what ships on every port.
+- **CSS device media features are absent** (`device-width`, `pointer`,
+  `prefers-*` all evaluate false). Screen size and orientation work.
+- **No `screen` object, no `matchMedia`, no resize event** in JS; a page cannot
+  react to a viewport change at runtime.
 
 ---
 

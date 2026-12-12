@@ -1,3 +1,28 @@
+## 2026-12-12 - Several platforms in one command, and the handoff brought current
+
+- **`build.sh` takes multiple platforms (126).** `./build.sh linux windows`
+  builds each in the order given and prints one summary; `all` still expands to
+  every platform, duplicates are dropped, and `-y`, `--debug` and
+  `--webapp DIR` forward to every port. The single-target path is unchanged, and
+  the dispatcher now returns instead of `exec`-ing so the loop can continue.
+  Verified: `./build.sh linux windows -y` produced both binaries and
+  `linux: ok / windows: ok`.
+- **`HANDOFF.md` brought from build 103 to 125 (126).** New section 4c records
+  the 22 builds since the last handoff: JS stack traces and timing, canvas and
+  `data:` URL fixes, the WebGL recorder and the software pipeline, the clip
+  mapping fix, the Linux port and its path bugs, shared CWV.log, and the
+  menu-only exit rule. The platform table gained Linux, the stale "Task 0" was
+  replaced with the current one (make the game visible, then measure), and a new
+  gaps list names what is genuinely missing: audio on Wii and Linux, video,
+  WebAssembly, the HTML menu, CSS device features, and `screen`/`matchMedia`.
+- **WebGL knobs documented (126).** `docs/MANIFEST_KEYS.md` now lists
+  `beta-enable-webgl`, `webgl-quality` and `webgl-space` with their values and
+  defaults, since a tuning switch nobody can find is not a tuning switch.
+- **`cwv-args` no longer truncates at 255 characters (126).** The raw string is
+  kept for modules that read their own switches (`webgl-quality`, `webgl-space`),
+  and a manifest with several switches was at risk of losing the last one.
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-12 - Vertices land on screen, and Linux paths stop lying
 
 - **The clip mapping is solved (125).** The runner sends five matrices that are

@@ -121,3 +121,20 @@ console shell), so there is nothing to override there.
 build's default values (validate any change against
 `webapp/cwebview.schema.json`; `launchPage: ""` there intentionally turns
 the generated default launcher on for the example build).
+
+## WebGL switches (`cwv-args`)
+
+`beta-enable-webgl` hands the page a WebGL context. Without it a GameMaker
+HTML5 export cannot register its texture pages, so it draws nothing at all; see
+`docs/GAMEMAKER_HTML5.md`.
+
+| switch | values | default | meaning |
+|---|---|---|---|
+| `beta-enable-webgl` | flag | off | enable the software WebGL pipeline |
+| `webgl-quality` | `off`, `fast`, `normal`, `high`, or 0-3 | `normal` | `off` keeps the call recorder and draws nothing; `fast` is nearest sampling with integer edges; `normal` adds subpixel-correct edges; `high` adds bilinear sampling |
+| `webgl-space` | `clip`, `pixels`, or absent | auto | where vertex attributes live. Absent means the pipeline decides from the first transformed vertex, which is right for the exports measured so far |
+
+Example: `"cwv-args": "beta-enable-canvas beta-enable-webgl webgl-quality=fast"`
+
+The chosen level and the resolved vertex space are logged at startup, so CWV.log
+always says how a build was tuned.

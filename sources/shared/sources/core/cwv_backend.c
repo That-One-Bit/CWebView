@@ -54,7 +54,7 @@ static unsigned g_cwv_args_requested;
 
 /* (124) The raw cwv-args string, for modules that read their own switches
  * (webgl-quality, for one) instead of every console knowing about them. */
-static char g_cwv_args_raw[256];
+static char g_cwv_args_raw[512];   /* (126) room for several switches */
 const char *cwv_args_raw(void) { return g_cwv_args_raw; }
 void cwv_args_remember(const char *value) {
     if (!value) { g_cwv_args_raw[0] = '\0'; return; }
