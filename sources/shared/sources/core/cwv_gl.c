@@ -95,10 +95,31 @@ static int g_bound_buffer = -1;      /* ARRAY_BUFFER */
 static int g_tex_unit[4] = { -1, -1, -1, -1 };
 static unsigned long g_tris, g_pixels;
 static int g_quality = -2;          /* -2 = not read yet */
+/* Where the vertex attributes live.  These exports hand over positions in
+ * pixels and a view matrix, not a full clip-space projection, so the honest
+ * default is "work it out from the first triangle".  webgl-space=clip|pixels
+ * overrides it when a particular export differs. */
+static int g_space = -1;            /* -1 auto, 0 clip, 1 pixels */
 
 /* ---- quality from cwv-args ------------------------------------------- */
 /* Parsed here rather than in the argument table so a port can expose the knob
  * without every console needing to know about it. */
+static int parse_space(void) {
+    const char *args = cwv_args_raw();
+    const char *p = args;
+    if (!p) return -1;
+    while (*p) {
+        while (*p == ' ' || *p == '\t') p++;
+        if (!strncmp(p, "webgl-space=", 12)) {
+            p += 12;
+            if (!strncmp(p, "pixels", 6)) return 1;
+            if (!strncmp(p, "clip", 4)) return 0;
+        }
+        while (*p && *p != ' ' && *p != '\t') p++;
+    }
+    return -1;
+}
+
 static int parse_quality(void) {
     const char *args = cwv_args_raw();
     const char *p = args;
@@ -122,6 +143,14 @@ static int parse_quality(void) {
 int cwv_gl_quality(void) {
     if (g_quality == -2) g_quality = parse_quality();
     return g_quality;
+}
+
+static int vertex_space(void) {
+    if (g_space == -1) {
+        g_space = parse_space();
+        if (g_space == -1) g_space = -2;   /* still undecided: auto */
+    }
+    return g_space;
 }
 
 int cwv_gl_ready(void) {
@@ -332,8 +361,43 @@ void cwv_gl_prog_uniform_vec(int prog, const char *name, const float *v, int cou
 }
 
 void cwv_gl_prog_uniform_mat4(int prog, const char *name, const float *m, int matrices) {
+    static int logged_matrix;
     if (prog <= 0 || prog >= CWV_GL_MAX_PROG || !g_prog[prog].used || !m) return;
-    (void)name;
+    {
+        static int logged_real;
+        int flat = 1, q;
+        for (q = 0; q < 16 && q < matrices * 16; q++) {
+            float want = (q % 5 == 0) ? 1.0f : 0.0f;
+            if (m[q] < want - 1e-6f || m[q] > want + 1e-6f) { flat = 0; break; }
+        }
+        if (!flat && !logged_real) {
+            logged_real = 1;
+            cwv_log_write("webgl: first non-identity matrix uniform '%s' (%d matrices)",
+                          name ? name : "", matrices);
+            for (q = 0; q < matrices && q < 8; q++) {
+                const float *b = m + 16 * q;
+                cwv_log_write("webgl:   m[%d] = [%.4f %.4f %.4f %.4f] [%.4f %.4f %.4f %.4f] "
+                              "[%.4f %.4f %.4f %.4f] [%.4f %.4f %.4f %.4f]",
+                              q, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+                              b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+            }
+        }
+    }
+    if (!logged_matrix) {
+        /* How the runner feeds its matrix uniform decides the clip mapping, so
+         * record the shape of the first call once: how many matrices, and the
+         * translation terms that say which one is the projection. */
+        int k;
+        logged_matrix = 1;
+        cwv_log_write("webgl: uniformMatrix4fv name='%s' matrices=%d", name ? name : "", matrices);
+        for (k = 0; k < matrices && k < 4; k++) {
+            const float *q = m + 16 * k;
+            cwv_log_write("webgl:   m[%d] = [%.4f %.4f %.4f %.4f] [%.4f %.4f %.4f %.4f] "
+                          "[%.4f %.4f %.4f %.4f] [%.4f %.4f %.4f %.4f]",
+                          k, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7],
+                          q[8], q[9], q[10], q[11], q[12], q[13], q[14], q[15]);
+        }
+    }
     if (matrices <= 1) {
         memcpy(g_prog[prog].matrix, m, sizeof(float) * 16);
     } else {
@@ -341,8 +405,12 @@ void cwv_gl_prog_uniform_mat4(int prog, const char *name, const float *m, int ma
          * multiplies them in order; multiply them here the same way. */
         int k, i, j;
         float acc[16], tmp[16];
-        memcpy(acc, m, sizeof(float) * 16);
-        for (k = 1; k < matrices; k++) {
+        /* The shader multiplies matrices[n-1] * ... * matrices[0] * v, so the
+         * rightmost matrix is the one applied first.  Composing left to right
+         * (the obvious loop) produces the inverse order and throws geometry
+         * off-screen the moment the matrices are not identity. */
+        memcpy(acc, m + 16 * (matrices - 1), sizeof(float) * 16);
+        for (k = matrices - 2; k >= 0; k--) {
             const float *b = m + 16 * k;
             /* Column-major storage, like GL: element (row i, col j) lives at
              * j*4+i.  Multiplying as if the array were row-major transposes the
@@ -670,7 +738,13 @@ static void raster_triangle(const GlVert *v0, const GlVert *v1, const GlVert *v2
 static int build_vertex(int vertex, const GlProg *prog, GlVert *out) {
     float pos[4], uv[4], col[4];
     float x, y, z, w;
+    static int logged_raw;
     if (!fetch_attrib(prog->attrib_vertex, vertex, pos)) return 0;
+    if (!logged_raw) {
+        logged_raw = 1;
+        cwv_log_write("webgl: first vertex raw pos=(%.3f,%.3f,%.3f) matrix_set=%d",
+                      pos[0], pos[1], pos[2], prog->matrix_set);
+    }
     x = pos[0]; y = pos[1]; z = pos[2]; w = 1.0f;
     if (prog->matrix_set) {
         const float *m = prog->matrix;
@@ -683,8 +757,31 @@ static int build_vertex(int vertex, const GlProg *prog, GlVert *out) {
     }
     if (w == 0.0f) w = 1.0f;
     x /= w; y /= w;
-    out->x = (float)g_vp_x + (x * 0.5f + 0.5f) * (float)g_vp_w;
-    out->y = (float)g_vp_y + (1.0f - (y * 0.5f + 0.5f)) * (float)g_vp_h;
+
+    if (vertex_space() == -2) {
+        /* Decide from the first transformed vertex: a result inside the clip
+         * box means the export really does send clip space, anything else means
+         * the positions were pixels and the matrix was a view transform. */
+        if (fabsf(x) <= 1.5f && fabsf(y) <= 1.5f) {
+            g_space = 0;
+            cwv_log_write("webgl: vertex space = clip (ndc %.2f,%.2f)", x, y);
+        } else {
+            g_space = 1;
+            cwv_log_write("webgl: vertex space = pixels (ndc %.1f,%.1f from raw %.1f,%.1f)",
+                          x, y, pos[0], pos[1]);
+        }
+    }
+
+    if (g_space == 1) {
+        /* Pixel space, top-left origin: the matrix is a view transform that
+         * would only be meaningful together with a projection the export does
+         * not send, so draw where the numbers say. */
+        out->x = pos[0];
+        out->y = pos[1];
+    } else {
+        out->x = (float)g_vp_x + (x * 0.5f + 0.5f) * (float)g_vp_w;
+        out->y = (float)g_vp_y + (1.0f - (y * 0.5f + 0.5f)) * (float)g_vp_h;
+    }
     if (prog->attrib_uv >= 0 && fetch_attrib(prog->attrib_uv, vertex, uv)) {
         out->u = uv[0]; out->v = uv[1];
     } else {

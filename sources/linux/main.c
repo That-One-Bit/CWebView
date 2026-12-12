@@ -82,6 +82,8 @@ static void handle_key(XKeyEvent *ev, int down) {
     cwv_host_console_key(s_host, button, down);
 }
 
+static const char *s_log_dir = ".";
+
 int main(int argc, char **argv) {
     int width = 800, height = 600;
     const char *root = "web";
@@ -108,6 +110,49 @@ int main(int argc, char **argv) {
     if (width < 160) width = 160;
     if (height < 120) height = 120;
     if (!url) url = "index.html";
+
+    /* (125) Path handling, made explicit.
+     *
+     * The content root is whatever --root says, or <exe dir>/web like the other
+     * ports.  It is resolved to an absolute path here, once: a relative root
+     * used to be interpreted against the caller's working directory, so the same
+     * build worked from one shell and failed from another, and a launcher that
+     * changed directory broke the app entirely.
+     *
+     * The log goes next to the executable, not into the content directory.
+     * Installed content is often read-only (and on a packaged build it is), and
+     * writing CWV.log into it failed silently. */
+    {
+        static char exe_dir[700];
+        static char root_abs[1024];
+        static char log_dir[700];
+        ssize_t n = readlink("/proc/self/exe", exe_dir, sizeof(exe_dir) - 1);
+        if (n > 0) {
+            char *slash;
+            exe_dir[n] = '\0';
+            slash = strrchr(exe_dir, '/');
+            if (slash) *slash = '\0';
+        } else {
+            snprintf(exe_dir, sizeof(exe_dir), ".");
+        }
+        if (root && *root) {
+            if (root[0] == '/') {
+                if (realpath(root, root_abs) == NULL)
+                    snprintf(root_abs, sizeof(root_abs), "%.900s", root);
+            } else {
+                /* A relative --root means relative to the executable, not to
+                 * whatever directory the user happened to launch from.  This
+                 * was the path bug: the same build worked from one shell and
+                 * failed from another. */
+                snprintf(root_abs, sizeof(root_abs), "%.600s/%.400s", exe_dir, root);
+            }
+        } else {
+            snprintf(root_abs, sizeof(root_abs), "%.600s/web", exe_dir);
+        }
+        root = root_abs;
+        snprintf(log_dir, sizeof(log_dir), "%s", exe_dir);
+        s_log_dir = log_dir;
+    }
 
     display_name = getenv("DISPLAY");
     s_dpy = XOpenDisplay(display_name);
@@ -151,8 +196,9 @@ int main(int argc, char **argv) {
     cwv_platform_set_app_root("file:///app0", root);
     /* Same file name and location convention as the Windows port: CWV.log
      * beside the app, so a bug report can just attach it. */
-    if (cwv_log_open(root) == 0) {
+    if (cwv_log_open(s_log_dir) == 0) {
         cwv_log_write("--- CWebView for Linux boot ---");
+        cwv_log_write("executable dir: %s", s_log_dir);
         cwv_log_write("app root: %s", root);
         cwv_log_write("viewport: %dx%d", width, height);
     } else {
@@ -164,7 +210,9 @@ int main(int argc, char **argv) {
         /* No exit button over the page: the way out of a page is the menu,
          * exactly as on the consoles.  Desktop users also have the window. */
         cwv_log_write("load failed: %s", url);
-        fprintf(stderr, "CWebView: could not load %s (see CWV.log)\n", url);
+        cwv_log_write("app root: %s  url: %s", root, url);
+        fprintf(stderr, "CWebView: could not load %s (see %s/CWV.log)\n",
+                url, s_log_dir);
     } else {
         cwv_log_write("loaded: %s", url);
     }

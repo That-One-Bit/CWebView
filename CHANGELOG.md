@@ -1,3 +1,34 @@
+## 2026-12-12 - Vertices land on screen, and Linux paths stop lying
+
+- **The clip mapping is solved (125).** The runner sends five matrices that are
+  a view transform (translate by half the viewport), not a clip-space
+  projection: applying them and then mapping to the viewport put every triangle
+  far off screen. Two fixes: matrix composition now follows the shader's own
+  order (`matrices[n-1] * ... * matrices[0]`), and the pipeline decides from the
+  first transformed vertex whether the export sends clip space or pixels, then
+  draws pixels directly. Overridable with `webgl-space=clip|pixels` when an
+  export differs. Result: 976-1912 triangles and 29-57 million pixels written
+  per run, into the visible 800x600 canvas. The frame is still the game's own
+  black, which is now a game-state question rather than a pipeline one.
+- **Drawing follows the context it was made on (125).** A page can hold several
+  canvases (GameMaker keeps an offscreen one), and the last-created context was
+  winning. Each context now carries its canvas node and re-targets on every
+  call, so a page with many canvases paints the right one.
+- **Linux paths (125).** Three real bugs, all of which made the same build work
+  from one shell and fail from another:
+  - a relative `--root` was resolved against the caller's working directory; it
+    is now relative to the executable, which is what a launcher needs;
+  - the content root is resolved to an absolute path once at startup;
+  - CWV.log was written into the content directory, which is read-only on a
+    packaged build, so it failed silently. It now goes next to the executable,
+    like the Windows port, and the boot banner records both paths.
+  Verified by launching from `/tmp` with no `--root`: the page loads from
+  `<exe>/web`, the texture decodes, and the run draws 976 triangles.
+- **Diagnostics that answered this, kept in (125):** the first non-identity
+  matrix with its values, the first raw vertex, the resolved vertex space, and
+  one line per canvas node at draw time (size, display, texture, dirty).
+- Gates: 35 green, `FAILURES=0`.
+
 ## 2026-12-11 - A software WebGL pipeline: the geometry arrives, the matrix is wrong
 
 Own pipeline, per David: performance over fidelity, our own code, tunable.

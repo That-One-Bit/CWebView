@@ -4030,6 +4030,21 @@ static duk_ret_t js_gl_method(duk_context *ctx) {
         name = duk_get_string(ctx, -1);
     duk_pop_2(ctx);
     if (!name) name = "";
+
+    /* Re-target when a different context calls: the page may own several. */
+    duk_push_this(ctx);
+    if (duk_is_object(ctx, -1) && duk_get_prop_string(ctx, -1, "\xff""node")) {
+        int node = duk_to_int(ctx, -1);
+        if (node >= 0 && node < r->node_count && node != g_gl_canvas_node) {
+            g_gl_canvas_node = node;
+            if (r->nodes[node].canvas_pixels)
+                cwv_gl_target_canvas(r->nodes[node].canvas_pixels,
+                                     r->nodes[node].canvas_width,
+                                     r->nodes[node].canvas_height);
+        }
+    }
+    duk_pop_2(ctx);
+
     gl_record(r, name);
 
     /* shaderSource(shader, source): keep the sources, they define the feature
@@ -4368,6 +4383,12 @@ static duk_ret_t js_el_get_context(duk_context *ctx) {
         }
         js_gl_push_context(ctx, idx, r->nodes[idx].canvas_width,
                            r->nodes[idx].canvas_height);
+        /* Which canvas this context belongs to.  A page can hold several
+         * contexts (GameMaker keeps an offscreen one), so every call has to
+         * route its drawing to the canvas it was made on, not to whichever
+         * context was created last. */
+        duk_push_int(ctx, idx);
+        duk_put_prop_string(ctx, -2, "\xff""node");
         duk_push_global_stash(ctx);
         duk_dup(ctx, -2);
         duk_put_prop_string(ctx, -2, stash_key);

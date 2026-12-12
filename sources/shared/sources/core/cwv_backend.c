@@ -30,6 +30,7 @@
  * ==========================================================================*/
 
 #include "core/cwv_renderer.h"
+#include "cwv_log.h"
 #include "core/cwv_project.h"
 #include "core/cwv_args.h"
 #include "core/cwv_platform.h"
@@ -2696,7 +2697,19 @@ static void canvas_refresh_texture(CwvNode *n) {
 }
 
 static void draw_node(CwvRenderer *r, CwvNode *n) {
-    if (n && n->is_canvas) canvas_refresh_texture(n);
+    if (n && n->is_canvas) {
+        static int logged_canvas_nodes;
+        if (logged_canvas_nodes < 6) {
+            /* One line per canvas says whether the canvas we paint into is the
+             * one the layout shows, which is the difference between "black" and
+             * "drawn somewhere invisible". */
+            logged_canvas_nodes++;
+            cwv_log_write("canvas node: %dx%d display_none=%d texture=%s dirty=%d",
+                          n->canvas_width, n->canvas_height, n->display_none,
+                          n->canvas_texture ? "yes" : "no", n->canvas_dirty);
+        }
+        canvas_refresh_texture(n);
+    }
     if (n->display_none) return;
 
     /*
