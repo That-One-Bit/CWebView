@@ -1,3 +1,20 @@
+## 2026-12-12 - The right cure for the Vita link, and a handoff a stranger can use
+
+- **Vita link fixed properly (129).** Build 127 raised the linker page alignment
+  to buy room for the SCE module block; that made `vita-elf-create` fail later
+  with `Layout error: overlapping sections`, which is worse. `CWV_VITA_SEGMENT_ALIGN`
+  is now empty by default and the room is reserved by
+  `sources/vita/cwv_sce_pad.c`, one page-aligned page of read-only space that
+  ends on a page boundary, so the SCE data always has a full page. 4KB of image.
+- **HANDOFF.md rewritten for a cold start.** New section 0 carries the working
+  prompt to hand a new agent, the archive and naming conventions, how to talk to
+  David, and the split between what he owns and what the agent owns. Section 4c
+  records the Vita overlap with both the wrong and the right cure. The gaps list
+  is current and now names the `--skip-audio` caveat (staged mp3/ogg do not play)
+  and the single-voice audio limitation.
+- `--skip-audio` remains as shipped in 128; the Vita run confirmed it works
+  (`audio sources staged unconverted`, staging 116224 KB -> 115823 KB).
+
 ## 2026-12-12 - Audio conversion stops being a tax on every build
 
 - **`--skip-audio` (128).** `./build.sh <targets> --skip-audio`, or

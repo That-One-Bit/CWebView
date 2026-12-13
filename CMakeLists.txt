@@ -141,6 +141,7 @@ endforeach()
 
 add_executable(${VITA_TARGET}
   sources/vita/main.c
+  sources/vita/cwv_sce_pad.c
   sources/shared/sources/menu/native_menu_templates.c
   sources/shared/sources/menu/cwmenu_api.c
   sources/vita/cwv_boot_display.c
@@ -275,8 +276,12 @@ endif()
 # executable grows; adding cwv_gl.c was enough to cross it on a real build.
 # Aligning segments to 1MB leaves a large, effectively constant gap. The cost is
 # virtual padding, at most 1MB of file growth in the packaged eboot.
-set(CWV_VITA_SEGMENT_ALIGN "0x100000" CACHE STRING
-    "Linker segment alignment for the Vita ELF; raise it if vita-elf-create reports a segment overlap")
+# Left empty by default: raising the page alignment made vita-elf-create fail
+# later with "Layout error: overlapping sections", which is worse than the
+# overlap it was meant to cure. sources/vita/cwv_sce_pad.c reserves the room
+# instead. Set this only when experimenting (e.g. 0x400000).
+set(CWV_VITA_SEGMENT_ALIGN "" CACHE STRING
+    "Optional -z max-page-size for the Vita link; empty leaves the toolchain default")
 
 set(VITA_PORT_LIBS
   freetype
@@ -291,8 +296,12 @@ set(VITA_PORT_LIBS
   ${VITA_PTHREAD_LIB}
 )
 
+if(CWV_VITA_SEGMENT_ALIGN)
+  set(CWV_VITA_SEGMENT_ALIGN_FLAG "-Wl,-z,max-page-size=${CWV_VITA_SEGMENT_ALIGN}")
+endif()
+
 target_link_libraries(${VITA_TARGET}
-  "-Wl,-z,max-page-size=${CWV_VITA_SEGMENT_ALIGN}"
+  ${CWV_VITA_SEGMENT_ALIGN_FLAG}
   -Wl,--start-group
   vita2d
   SceAudio_stub

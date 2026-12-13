@@ -1,12 +1,99 @@
 # CWebView — Agent Handoff
 
-**Last updated:** 2026-12-12
-**Repository baseline:** build 125
-**Latest build:** 125 (35 desktop gates green)
+**Last updated:** 2026-12-12 (build 129)
+**Latest build:** 129 (35 desktop gates green)
 **Project:** CWebView (CWV)
 **Primary targets:** PS Vita, Wii U, Wii, Windows, Linux (desktop)
+**Owner:** David (ThatOneBit). He builds and tests on his own hardware.
 
-This document is the starting point for an agent continuing CWebView. It describes the product, architecture, verified implementation, experimental/unfinished work, constraints, and the recommended next tasks. It is intended to replace the older chronological handoff notes; use `CHANGELOG.md` for history and the focused documents listed below for implementation details.
+This document is the starting point for an agent continuing CWebView. It describes
+the product, architecture, verified implementation, experimental and unfinished
+work, constraints, and the recommended next tasks. Use `CHANGELOG.md` for history
+and the focused documents listed at the end for implementation detail.
+
+---
+
+## 0. Start here: the prompt to work from
+
+If you are a new agent picking this up with no other context, read this section,
+then section 1, then section 4c (what the last agent actually did). Everything
+you need to be useful is below. Do not start by reading the whole repository;
+start by running the gates, which tells you whether the tree you have even
+builds.
+
+### 0.1 The working prompt
+
+Copy this into your own instructions and follow it:
+
+> You are continuing CWebView (CWV), a hand-written HTML/CSS/JS engine in C that
+> runs web content as native applications on PS Vita, Wii U, Wii, Windows and
+> Linux. Duktape 2.7.0 is the JS engine; there is no Chromium, no WebKit and no
+> WebAssembly.
+>
+> Ground rules:
+> 1. Verify before you claim. Read the code you are about to change. The last
+>    agent nearly "fixed" a texture-upload bug that did not exist because the
+>    guard it grepped for belonged to a different function. A wrong bug report
+>    costs more than no bug report.
+> 2. Never say a feature works because a tool call succeeded. Run it: the gates
+>    for compile-level truth, a real page under Xvfb for render-level truth.
+> 3. Shared code lives in `sources/shared/sources/`; per-console code lives in
+>    `sources/<port>/`. Never put platform specifics in shared code, and never
+>    fork shared logic into a port.
+> 4. Every change: gates green, then a `CHANGELOG.md` entry, then a commit. Ship
+>    a full archive (see 0.2), never a diff of selected files.
+> 5. C89-ish C: no ES7+ syntax in generated JS, no C99-only constructs beyond what
+>    the tree already uses, LF line endings for new files.
+> 6. Tell David plainly what needs testing on real hardware. He tests; you cannot.
+> 7. Do not touch marketing, advertising, listings or the project overview. That
+>    is his.
+>
+> Current task: make the software WebGL pipeline render an actual GameMaker
+> HTML5 export (mLIFF) end to end, then use it to validate the
+> Multi-Bit-Catalogue. Read `docs/GAMEMAKER_HTML5.md` first; it is the record of
+> every measurement made so far.
+
+### 0.2 Archive and naming conventions
+
+| Thing | Convention | Example |
+|---|---|---|
+| Build number | Monotonic integer, one per shipped archive | `129` |
+| Archive | `CWebView_<build>.zip`, the whole tree including `.git`, excluding `build/` | `CWebView_129.zip` |
+| Commit message | `<build>: <what changed, one line>` | `129: reserve the Vita code-segment tail` |
+| Changelog | Newest entry first, `## YYYY-MM-DD - <headline>` | see `CHANGELOG.md` |
+| Changelog archive | `docs/CHANGELOG-ARCHIVE-YYYY-MM.md`, linked from the live file | `docs/CHANGELOG-ARCHIVE-2026-10.md` |
+| Gates | `desktop_test/run_all_gates.sh`; all must pass before a ship | 35 gates |
+| Port build | `./build.sh <target> [<target> ...] [--skip-audio]` | `./build.sh vita linux` |
+
+Build numbers are per archive, not per platform. A build that only fixes Linux
+still increments the number, because the archive is the unit David installs.
+
+### 0.3 How to respond to David
+
+He is the developer, not a customer. Write like a colleague who did the work:
+
+- Lead with the result, then the evidence, then the caveat. He reads the whole
+  message but wants the answer in the first sentence.
+- Numbers over adjectives. "976 triangles, 0 pixels written" is useful;
+  "WebGL is mostly working" is not.
+- Own a mistake in one clause and move on. Do not apologise twice.
+- If you cannot verify something, say which part is unverified and why, in the
+  same breath as the claim.
+- He is fine with a strong opinion. Give the recommendation and the reason, and
+  do not hedge into a list of options when one is clearly better.
+- Keep it short. He is usually mid-build; long prose gets skimmed.
+
+### 0.4 What he owns, what you own
+
+You own: the engine, the ports, the build scripts, the gates, the docs, the
+changelog, and the diagnosis of anything broken.
+
+He owns: hardware testing, the VitaDB and GameBrew listings, marketing, the
+project overview, and any decision that changes what the product is (for
+example, adopting WebGL, or replacing the native CWMenu with HTML).
+
+When a decision is his, present the tradeoff in one paragraph with a
+recommendation, and keep working on everything that does not depend on it.
 
 ---
 
@@ -28,12 +115,18 @@ The native application is webapp-agnostic: a package supplies a web root contain
 
 ### Product direction and priority
 
-The current agreed feature sequence is:
+The current agreed feature sequence (revised 2026-12-12):
 
-1. Finish and integrate the audio pipeline / CWA.
-2. Improve language and internationalization support.
-3. Investigate and implement WebGL where practical, with platform-specific backends where necessary.
-4. Implement video playback.
+1. Finish the software WebGL pipeline so a GameMaker HTML5 export renders. The
+   geometry, textures and draw calls all work; the frame is still the game's own
+   black, so the next question is sprite registration and what the title room
+   actually draws.
+2. A real audio voice mixer. The engine plays one sound at a time, so music and
+   a sound effect cut each other off. This affects both mLIFF and the
+   Multi-Bit-Catalogue.
+3. Finish and integrate the audio pipeline / CWA on Wii and Linux (both stub).
+4. Improve language and internationalization support.
+5. Implement video playback.
 
 Continue fixing correctness and build issues as they are found. Do not jump ahead to large new features while basic platform behavior or existing regressions remain unresolved.
 
@@ -252,6 +345,32 @@ rather than to one game.
   must only be armed while a menu is open.
 
 ---
+
+### The Vita link and the code-segment tail (build 129)
+
+`vita-elf-create` appends the SCE module block (about 3.7KB) at the end of the
+first loadable segment, and it only has the leftover page-alignment gap to work
+in. Growing the executable eventually crosses that gap:
+
+```
+vita-elf-create: Cannot allocate 3764 bytes for SCE data at end of segment 0;
+segment 1 overlaps
+```
+
+Two attempted cures, one of which is wrong:
+
+- **Wrong:** `-Wl,-z,max-page-size=0x100000` (build 127). It gives a huge gap,
+  but libelf then refuses to rewrite the ELF with `Layout error: overlapping
+  sections`. The knob still exists as `CWV_VITA_SEGMENT_ALIGN`, empty by default;
+  do not set it unless you are deliberately experimenting.
+- **Right:** `sources/vita/cwv_sce_pad.c` (build 129) reserves one page of
+  read-only space with page alignment, so the block ends exactly on a page
+  boundary and whatever follows starts on a fresh page. The SCE data always has
+  a full page. Cost is 4KB of image.
+
+If the overlap ever returns, check that `.scepad` still lands before `.data`
+(`arm-vita-eabi-objdump -h CWebView`), and that the file is still in the Vita
+executable list in `CMakeLists.txt`.
 
 ## 5. Implemented capabilities and maturity
 
@@ -567,10 +686,16 @@ For native builds, use the developer's installed VitaSDK, devkitPro/wut, devkitP
 
 ---
 
-### Gaps as of build 125
+### Gaps as of build 129
 
-- **mLIFF renders black.** The pipeline draws; the game's own content does not
-  appear. Next probe is sprite registration (see Task 0).
+- **mLIFF renders black.** The pipeline draws (976-1912 triangles, 29-57M
+  pixels per run, vertex space resolved to pixels); the game's own content does
+  not appear. Next probe is sprite registration and the title room's draw list.
+- **`--skip-audio` builds have no playable music.** Sources are staged
+  unconverted (mp3/ogg as-is), and the engine only decodes WAV and CWA. Use it
+  for iteration, never for a release.
+- **One sound at a time.** `cwv_audio_play_url` stops the previous sound, so no
+  mixing of music and effects.
 - **No audio on Wii or Linux.** Wii audio is still a stub; the Linux port stubs
   audio, network and IME. Vita has SceAudio, Wii U has SDL queued audio.
 - **No video playback** anywhere.
