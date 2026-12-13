@@ -92,6 +92,7 @@ static int g_blend_enabled = 1, g_blend_src = GL_SRC_ALPHA,
 static float g_clear[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
 static int g_prog_current = -1;
 static int g_bound_buffer = -1;      /* ARRAY_BUFFER */
+static int g_bound_elem_buffer = -1; /* ELEMENT_ARRAY_BUFFER */
 static int g_tex_unit[4] = { -1, -1, -1, -1 };
 static unsigned long g_tris, g_pixels;
 static int g_quality = -2;          /* -2 = not read yet */
@@ -435,9 +436,16 @@ void cwv_gl_use_program(int prog) {
 }
 
 /* ---- state ----------------------------------------------------------- */
+/* ARRAY_BUFFER and ELEMENT_ARRAY_BUFFER are SEPARATE binding points in
+ * WebGL, and the runner relies on that: it keeps its vertex buffers bound on
+ * ARRAY_BUFFER while it touches index buffers on ELEMENT_ARRAY_BUFFER.  One
+ * shared slot meant an element-buffer bind silently re-pointed the vertex
+ * stream, so vertexAttribPointer() and bufferSubData() could end up writing
+ * or reading a different buffer than the one that was bound at the time. */
+#define CWV_GL_TARGET_ELEMENT 0x8893   /* GL_ELEMENT_ARRAY_BUFFER */
 void cwv_gl_bind_buffer(int target, int id) {
-    (void)target;
-    g_bound_buffer = id;
+    if ((unsigned)target == CWV_GL_TARGET_ELEMENT) g_bound_elem_buffer = id;
+    else g_bound_buffer = id;
 }
 
 void cwv_gl_attrib_ptr(int index, int size, unsigned type, int stride, int offset) {
@@ -785,6 +793,19 @@ static int build_vertex(int vertex, const GlProg *prog, GlVert *out) {
     if (prog->attrib_uv >= 0 && fetch_attrib(prog->attrib_uv, vertex, uv)) {
         out->u = uv[0]; out->v = uv[1];
     } else {
+        static int nlog;
+        if (nlog < 3) {
+            int sl = prog->attrib_uv;
+            nlog++;
+            cwv_log_write("webgl: uv fetch FAILED slot=%d vertex=%d enabled=%d "
+                          "buffer=%d bufsize=%lu size=%d type=0x%x stride=%d offset=%d",
+                          sl, vertex, g_attrib[sl].enabled, g_attrib[sl].buffer,
+                          (unsigned long)(g_attrib[sl].buffer > 0 &&
+                                          g_attrib[sl].buffer < CWV_GL_MAX_BUF
+                                          ? g_buf[g_attrib[sl].buffer].size : 0),
+                          g_attrib[sl].size, g_attrib[sl].type,
+                          g_attrib[sl].stride, g_attrib[sl].offset);
+        }
         out->u = 0.0f; out->v = 0.0f;
     }
     if (prog->attrib_color >= 0 && fetch_attrib(prog->attrib_color, vertex, col)) {
@@ -829,9 +850,12 @@ void cwv_gl_draw_arrays(int mode, int first, int count) {
                  * these numbers say which. */
                 logged_px = 1;
                 cwv_log_write("webgl: first triangle (%.1f,%.1f) (%.1f,%.1f) (%.1f,%.1f) "
-                              "uv(%.2f,%.2f) viewport %d,%d %dx%d",
+                              "uv(%.4f,%.4f) (%.4f,%.4f) (%.4f,%.4f) "
+                              "colour(%.2f,%.2f,%.2f,%.2f) viewport %d,%d %dx%d",
                               v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y,
-                              v[0].u, v[0].v, g_vp_x, g_vp_y, g_vp_w, g_vp_h);
+                              v[0].u, v[0].v, v[1].u, v[1].v, v[2].u, v[2].v,
+                              v[0].r, v[0].g, v[0].b, v[0].a,
+                              g_vp_x, g_vp_y, g_vp_w, g_vp_h);
             }
             raster_triangle(&v[0], &v[1], &v[2], texid, tint);
             g_tris++;

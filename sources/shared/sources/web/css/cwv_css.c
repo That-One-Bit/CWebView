@@ -51,6 +51,24 @@ void cwv_css_set_viewport(float w, float h) {
 float cwv_css_viewport_width(void) { return g_css_view_w; }
 float cwv_css_viewport_height(void) { return g_css_view_h; }
 
+/* Canvas bitmap limit.
+ *
+ * A canvas is backed by a full RGBA buffer, so the ports need a cap - but it
+ * is a MEMORY cap, not a page-layout constant, and the consoles and the
+ * desktop have very different budgets.  It used to be a hard 1024x768 in the
+ * JS layer, which is wrong on desktop: GameMaker exports composite their
+ * texture pages into an offscreen canvas sized 1024x2048 (or larger), and a
+ * clamped canvas silently truncates the page AND reports the wrong
+ * canvas.height back to the script, which turns every sprite UV into NaN.
+ * Desktop ports raise this at boot; the console default stays as it was. */
+static int g_canvas_max_w = 1024, g_canvas_max_h = 768;
+void cwv_css_set_canvas_limit(int w, int h) {
+    if (w > 0) g_canvas_max_w = w;
+    if (h > 0) g_canvas_max_h = h;
+}
+int cwv_css_canvas_max_width(void) { return g_canvas_max_w; }
+int cwv_css_canvas_max_height(void) { return g_canvas_max_h; }
+
 float css_length_px(const char *value, float font_size) {
     char buf[64];
     char *end;
@@ -570,7 +588,30 @@ static float css_box_length(const char *value, float font_size, int vertical) {
     return css_length_px(value, font_size);
 }
 
+/* (130) Intrinsic sizing keywords.
+ *
+ * `width: fit-content` / `max-content` / `min-content` mean "size to the
+ * content".  css_length_px() cannot parse them, so they used to arrive as
+ * 0 and an explicit width of zero, which collapsed the element.  Chrome
+ * resolves them on a replaced element to the intrinsic size, which is
+ * exactly what the engine's "no explicit size" path already produces (for a
+ * canvas, the width/height attributes).  So the honest mapping is to leave
+ * the size alone.
+ *
+ * This matters for real pages, not just tests: GameMaker's generated page
+ * CSS sizes its canvas this way (`width: fit-content; height: max-content`),
+ * and the canvas came out as a sliver. */
+static int css_intrinsic_size(const char *v) {
+    if (!v) return 0;
+    while (*v == ' ' || *v == '\t') v++;
+    if (ci_ncmp(v, "fit-content", 11) == 0) return 1;
+    if (ci_ncmp(v, "max-content", 11) == 0) return 1;
+    if (ci_ncmp(v, "min-content", 11) == 0) return 1;
+    return 0;
+}
+
 static void css_prop_width(CwvNode *n, const char *v) {
+    if (css_intrinsic_size(v)) return;   /* keep the intrinsic size */
     float pct = css_length_pct(v);
     if (pct >= 0.0f) {                 /* "80%" (0% is a valid collapse) */
         n->w_pct = pct;
@@ -587,7 +628,9 @@ static void css_prop_width(CwvNode *n, const char *v) {
 }
 
 static void css_prop_height(CwvNode *n, const char *v) {
-    float x = css_box_length(v, n->font_size, 1);
+    float x;
+    if (css_intrinsic_size(v)) return;   /* keep the intrinsic size */
+    x = css_box_length(v, n->font_size, 1);
     if (x >= 0 && x < 4096) n->h = x;
 }
 

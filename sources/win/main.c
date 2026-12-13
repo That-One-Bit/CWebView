@@ -859,6 +859,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmdline, int show)
     cwv_win_frame_size(s_view_w, s_view_h);
     win_runtime_log("physical client viewport: %dx%d", s_view_w, s_view_h);
 
+    /* Desktop memory budget, not a page constant: see the note in
+     * sources/linux/main.c - a page may own canvases larger than the window. */
+    cwv_css_set_canvas_limit(4096, 4096);
     s_host = cwv_host_create(s_view_w, s_view_h);
     if (!s_host) {
         win_runtime_log("cwv_host_create failed");

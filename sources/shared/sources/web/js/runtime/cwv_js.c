@@ -3469,23 +3469,31 @@ static const JsFn JS_CANVAS_METHODS[] = {
     { "drawFocusIfNeeded", js_canvas_draw_focus_if_needed }
 };
 
+/* (131) el.width / el.height.
+ *
+ * Chrome answers this for every element, and libraries depend on it: an
+ * <img> reports its INTRINSIC size once decoded (0 before that, never
+ * undefined), and anything else reports its laid-out box.  Returning
+ * undefined for an <img> was worse than returning 0 - `img.width` in
+ * arithmetic became NaN, and GameMaker's texture-page setup divides by it,
+ * so every sprite UV came out NaN and the frame rendered black. */
 static duk_ret_t js_prop_canvas_width_get(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
-    if (!r || idx < 0 || idx >= r->node_count || !r->nodes[idx].is_canvas) {
-        duk_push_undefined(ctx); return 1;
-    }
-    duk_push_int(ctx, r->nodes[idx].canvas_width);
+    if (!r || idx < 0 || idx >= r->node_count) { duk_push_int(ctx, 0); return 1; }
+    if (r->nodes[idx].is_canvas) { duk_push_int(ctx, r->nodes[idx].canvas_width); return 1; }
+    if (r->nodes[idx].image) { duk_push_int(ctx, cwv_tex_width(r->nodes[idx].image)); return 1; }
+    duk_push_int(ctx, (int)(r->nodes[idx].w + 0.5f));
     return 1;
 }
 
 static duk_ret_t js_prop_canvas_height_get(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
-    if (!r || idx < 0 || idx >= r->node_count || !r->nodes[idx].is_canvas) {
-        duk_push_undefined(ctx); return 1;
-    }
-    duk_push_int(ctx, r->nodes[idx].canvas_height);
+    if (!r || idx < 0 || idx >= r->node_count) { duk_push_int(ctx, 0); return 1; }
+    if (r->nodes[idx].is_canvas) { duk_push_int(ctx, r->nodes[idx].canvas_height); return 1; }
+    if (r->nodes[idx].image) { duk_push_int(ctx, cwv_tex_height(r->nodes[idx].image)); return 1; }
+    duk_push_int(ctx, (int)(r->nodes[idx].h + 0.5f));
     return 1;
 }
 
@@ -3496,9 +3504,9 @@ static void js_canvas_resize(duk_context *ctx, CwvNode *n, int node_index,
     char stash_key[40];
     if (!n || !n->is_canvas) return;
     if (width < 1) width = 1;
-    if (width > 1024) width = 1024;
+    if (width > cwv_css_canvas_max_width()) width = cwv_css_canvas_max_width();
     if (height < 1) height = 1;
-    if (height > 768) height = 768;
+    if (height > cwv_css_canvas_max_height()) height = cwv_css_canvas_max_height();
     /* Assigning either HTML canvas dimension resets the bitmap and context,
      * even when the assigned number equals the current value. */
     if (n->canvas_texture) { cwv_tex_free(n->canvas_texture); n->canvas_texture = NULL; }
@@ -3549,18 +3557,32 @@ static void js_canvas_resize(duk_context *ctx, CwvNode *n, int node_index,
 static duk_ret_t js_prop_canvas_width_set(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
-    if (r && idx >= 0 && idx < r->node_count && r->nodes[idx].is_canvas)
+    if (!r || idx < 0 || idx >= r->node_count) return 0;
+    if (r->nodes[idx].is_canvas) {
         js_canvas_resize(ctx, &r->nodes[idx], idx,
                          duk_to_int(ctx, 0), r->nodes[idx].canvas_height);
+    } else {
+        /* Chrome elements accept width/height as ordinary properties, and
+         * GameMaker depends on that: it makes its surfaces and texture pages
+         * with document.createElement("surf") / ("texture") and then reads
+         * .width back to size UVs.  Dropping the write made those read 0,
+         * which turned every surface UV into NaN. */
+        r->nodes[idx].w = (float)duk_to_number(ctx, 0);
+        r->nodes[idx].has_w = 1;
+    }
     return 0;
 }
 
 static duk_ret_t js_prop_canvas_height_set(duk_context *ctx) {
     CwvRenderer *r = js_get_renderer(ctx);
     int idx = js_this_element(ctx);
-    if (r && idx >= 0 && idx < r->node_count && r->nodes[idx].is_canvas)
+    if (!r || idx < 0 || idx >= r->node_count) return 0;
+    if (r->nodes[idx].is_canvas) {
         js_canvas_resize(ctx, &r->nodes[idx], idx,
                          r->nodes[idx].canvas_width, duk_to_int(ctx, 0));
+    } else {
+        r->nodes[idx].h = (float)duk_to_number(ctx, 0);
+    }
     return 0;
 }
 
@@ -4018,6 +4040,70 @@ static int gl_handle_id(duk_context *ctx, duk_idx_t idx) {
     return -1;
 }
 
+/* (130) texImage2D source pixels.
+ *
+ * GameMaker HTML5 uploads every texture page with the DOM form
+ *   texImage2D(target, level, internalformat, format, type, source)
+ * where `source` is an Image element (or a canvas) whose bitmap this engine
+ * has already decoded.  The 9-argument typed-array form was the only one
+ * handled, so those pages created a texture with no pixels: the rasteriser
+ * sampled nothing, fell back to the vertex colour, and the frame came out as
+ * untextured white on black.  Every export of this kind uploads pages this
+ * way, so this belongs in the engine, not in a fixture patch.
+ *
+ * The pixels come back through the same readback seam drawImage uses, which
+ * every port already implements. */
+static int gl_source_rgba(duk_context *ctx, duk_idx_t idx, int *out_w,
+                          int *out_h, unsigned char **out_pixels) {
+    CwvRenderer *r = js_get_renderer(ctx);
+    int node_idx = -1, w = 0, h = 0;
+    unsigned char *pixels = NULL;
+    *out_w = 0;
+    *out_h = 0;
+    *out_pixels = NULL;
+    if (!r || !duk_is_object(ctx, idx)) return 0;
+    if (!duk_get_prop_string(ctx, idx, DUK_HIDDEN_SYMBOL("idx"))) {
+        duk_pop(ctx);
+        return 0;
+    }
+    node_idx = duk_get_int_default(ctx, -1, -1);
+    duk_pop(ctx);
+    if (node_idx < 0 || node_idx >= r->node_count) return 0;
+    {
+        CwvNode *n = &r->nodes[node_idx];
+        if (n->is_canvas && n->canvas_pixels &&
+            n->canvas_width > 0 && n->canvas_height > 0) {
+            size_t bytes;
+            w = n->canvas_width;
+            h = n->canvas_height;
+            if ((size_t)w * (size_t)h > (size_t)4096u * (size_t)4096u) return 0;
+            bytes = (size_t)w * (size_t)h * 4u;
+            pixels = (unsigned char *)malloc(bytes);
+            if (!pixels) return 0;
+            memcpy(pixels, n->canvas_pixels, bytes);
+        } else if (n->is_image && n->image) {
+            w = cwv_tex_width(n->image);
+            h = cwv_tex_height(n->image);
+            if (w <= 0 || h <= 0) return 0;
+            /* Bounded: a texture page is at most a few thousand pixels a
+             * side; anything larger is a decode failure, not a page. */
+            if ((size_t)w * (size_t)h > (size_t)4096u * (size_t)4096u) return 0;
+            pixels = (unsigned char *)malloc((size_t)w * (size_t)h * 4u);
+            if (!pixels) return 0;
+            if (!cwv_tex_read_rgba_buffer(n->image, pixels, w, h)) {
+                free(pixels);
+                return 0;
+            }
+        } else {
+            return 0;
+        }
+    }
+    *out_w = w;
+    *out_h = h;
+    *out_pixels = pixels;
+    return 1;
+}
+
 /* One C function backs every method; the name lives on the function object so
  * the dispatch table stays a plain list of strings. */
 static duk_ret_t js_gl_method(duk_context *ctx) {
@@ -4073,15 +4159,44 @@ static duk_ret_t js_gl_method(duk_context *ctx) {
         if (strcmp(name, "bindTexture") == 0) {
             cwv_gl_bind_texture(0, gl_handle_id(ctx, 1)); return 1; }
         if (strcmp(name, "texImage2D") == 0) {
-            /* The 9-argument form carries pixels last; the 6-argument DOM form
-             * is not used by these exports, so it is left recorded. */
+            /* Two forms reach here:
+             *   9 arguments - pixels last, either a typed array or null (the
+             *                 render-target texture the runner creates empty);
+             *   6 arguments - DOM form, last argument is an Image or canvas.
+             * Both are used by a GameMaker export: pages come through the DOM
+             * form, surfaces through the null 9-argument form. */
+            int bound = cwv_gl_bound_texture(0);
             if (nargs >= 9) {
                 const unsigned char *pix = NULL;
                 duk_size_t len = 0;
-                if (duk_is_buffer_data(ctx, 8))
+                if (duk_is_buffer_data(ctx, 8)) {
                     pix = (const unsigned char *)duk_get_buffer_data(ctx, 8, &len);
-                cwv_gl_tex_upload(cwv_gl_bound_texture(0), duk_to_int(ctx, 3),
-                                  duk_to_int(ctx, 4), pix);
+                    cwv_gl_tex_upload(bound, duk_to_int(ctx, 3),
+                                      duk_to_int(ctx, 4), pix);
+                } else if (duk_is_object(ctx, 8)) {
+                    int w = 0, h = 0;
+                    unsigned char *pixels = NULL;
+                    if (gl_source_rgba(ctx, 8, &w, &h, &pixels)) {
+                        cwv_gl_tex_upload(bound, w, h, pixels);
+                        free(pixels);
+                    }
+                } else {
+                    cwv_gl_tex_upload(bound, duk_to_int(ctx, 3),
+                                      duk_to_int(ctx, 4), NULL);
+                }
+            } else if (nargs >= 6) {
+                int w = 0, h = 0;
+                unsigned char *pixels = NULL;
+                if (gl_source_rgba(ctx, 5, &w, &h, &pixels)) {
+                    cwv_gl_tex_upload(bound, w, h, pixels);
+                    free(pixels);
+                } else if (r && r->js) {
+                    char note[VW_CONSOLE_LINE];
+                    snprintf(note, sizeof(note),
+                             "texImage2D: DOM source has no bitmap (argc=%d)",
+                             nargs);
+                    js_console_add(r->js, "hint", note);
+                }
             }
             duk_push_undefined(ctx); return 1; }
         if (strcmp(name, "texSubImage2D") == 0) {

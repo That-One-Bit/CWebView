@@ -204,6 +204,11 @@ int main(int argc, char **argv) {
     } else {
         fprintf(stderr, "CWebView: cannot write CWV.log in %s (continuing)\n", root);
     }
+    /* Desktop memory budget, not a page constant: a browser lets a page own
+     * canvases far larger than the window (GameMaker composites its texture
+     * pages into a 1024x2048 offscreen canvas before uploading them).  The
+     * consoles keep the small default in cwv_css.c. */
+    cwv_css_set_canvas_limit(4096, 4096);
     s_host = cwv_host_create(width, height);
     if (!s_host) { fprintf(stderr, "CWebView: host creation failed\n"); return 1; }
     if (cwv_host_load(s_host, url) != 0) {

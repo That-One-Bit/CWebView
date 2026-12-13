@@ -1,3 +1,53 @@
+## 2026-12-12 - mLIFF renders: five engine bugs between an export and a picture
+
+Task 0 of the handoff, end to end. The GameMaker export (Lost in Firefly
+Forest, `experimental/liff-port`) now draws its own frame on the Linux port;
+before this it produced an empty canvas, then a white canvas, then a black one.
+Each of those was a separate real defect, all fixed at the source:
+
+- **Texture pages upload (130).** GameMaker hands a texture page to WebGL with
+  the six-argument DOM form of `texImage2D(target, level, internalformat,
+  format, type, source)` - the form that takes an `<img>` or a `<canvas>`. The
+  engine only understood the nine-argument pixel-array form, so every page
+  landed as a zero-filled texture and every sprite sampled transparency. The
+  DOM form now resolves the source element to RGBA (canvas pixels, or a decoded
+  image through `cwv_tex_read_rgba_buffer`) and uploads it.
+- **Intrinsic CSS sizing (130).** `width: fit-content` / `height: max-content`
+  could not be parsed as lengths, so they arrived as 0 and became an explicit
+  zero size. GameMaker's generated page CSS sizes its canvas exactly this way,
+  and the canvas collapsed to a sliver. The keywords now mean "keep the
+  intrinsic size", which for a canvas is its `width`/`height` attributes.
+- **Linux texture readback convention (130).** `cwv_tex_read_rgba_buffer()` and
+  `cwv_tex_update_rgba_buffer()` returned 0 on success on this port while every
+  other port and every caller treats 1 as success, so a successful copy read as
+  a failure and both `drawImage(<img>)` and the DOM `texImage2D` path produced
+  nothing on Linux.
+- **Canvas size is a memory budget, not a layout constant (130).** The JS layer
+  clamped every canvas to 1024x768. A page may legitimately own a much larger
+  offscreen canvas (GameMaker composites texture pages at 1024x2048), and a
+  clamped canvas both truncates the page and reports the wrong `canvas.height`
+  back to the script. `cwv_css_set_canvas_limit()` now publishes the per-port
+  cap: the desktop ports raise it to 4096x4096 at boot, the consoles keep the
+  1024x768 default.
+- **Element `width`/`height` are ordinary properties (130).** Reading them on a
+  non-canvas element returned `undefined` and writing them was dropped, so
+  `img.width` in arithmetic became NaN and GameMaker's `createElement("surf")`
+  surfaces read back 0 - which turned every surface UV into NaN and left the
+  final blit sampling nothing. Images now report their decoded size, and any
+  other element stores and returns what was assigned, as Chrome does.
+- **ARRAY_BUFFER and ELEMENT_ARRAY_BUFFER are separate bindings (130).**
+  `bindBuffer()` ignored its target, so an element-buffer bind re-pointed the
+  vertex stream and `vertexAttribPointer()`/`bufferSubData()` could act on a
+  different buffer than the one bound at the time.
+
+Verified: `desktop_test/run_all_gates.sh` 35/35 green; a real Linux frame
+capture at the game's native 400x300 shows the title screen (31 distinct
+colours, correct sprite UVs), where before it was an empty canvas.
+
+Still open on this page: the export's hardcoded 800x600 canvas shows the
+400x300 game unscaled in the corner - the canvas bitmap is not CSS-upscaled to
+the layout box, which is the next piece of work.
+
 ## 2026-12-12 - The right cure for the Vita link, and a handoff a stranger can use
 
 - **Vita link fixed properly (129).** Build 127 raised the linker page alignment

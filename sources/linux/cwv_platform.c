@@ -264,18 +264,25 @@ void *cwv_tex_load_rgba_buffer(const unsigned char *rgba, int width, int height)
     return tex_from_rgba(rgba, width, height);
 }
 
+/* Seam convention (cwv_platform.h, and every other port): 1 = success,
+ * 0 = failure.  This port used to return 0/-1 here, which is inverted for
+ * every caller - `if (!cwv_tex_read_rgba_buffer(...))` read a successful
+ * copy as a failure, so a canvas drawImage from an <img> and the WebGL
+ * texImage2D DOM form both silently produced nothing on Linux. */
 int cwv_tex_update_rgba_buffer(void *tex, const unsigned char *rgba, int width, int height) {
     LinuxTex *t = (LinuxTex *)tex;
-    if (!t || !rgba || t->width != width || t->height != height) return -1;
+    if (!t || !t->rgba || !rgba || width <= 0 || height <= 0) return 0;
+    if (t->width != width || t->height != height) return 0;
     memcpy(t->rgba, rgba, (size_t)width * (size_t)height * 4u);
-    return 0;
+    return 1;
 }
 
 int cwv_tex_read_rgba_buffer(void *tex, unsigned char *rgba, int width, int height) {
     LinuxTex *t = (LinuxTex *)tex;
-    if (!t || !rgba || t->width != width || t->height != height) return -1;
+    if (!t || !t->rgba || !rgba || width <= 0 || height <= 0) return 0;
+    if (t->width != width || t->height != height) return 0;
     memcpy(rgba, t->rgba, (size_t)width * (size_t)height * 4u);
-    return 0;
+    return 1;
 }
 
 int cwv_tex_width(void *tex) { return tex ? ((LinuxTex *)tex)->width : 0; }

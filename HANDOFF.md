@@ -1,7 +1,7 @@
 # CWebView — Agent Handoff
 
-**Last updated:** 2026-12-12 (build 129)
-**Latest build:** 129 (35 desktop gates green)
+**Last updated:** 2026-12-12 (build 130)
+**Latest build:** 130 (35 desktop gates green)
 **Project:** CWebView (CWV)
 **Primary targets:** PS Vita, Wii U, Wii, Windows, Linux (desktop)
 **Owner:** David (ThatOneBit). He builds and tests on his own hardware.

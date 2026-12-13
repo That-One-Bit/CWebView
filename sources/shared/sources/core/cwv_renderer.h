@@ -519,6 +519,11 @@ void cwv_css_set_viewport(float w, float h);  /* publish the viewport for
                                                  svh/dvh families (69) */
 float cwv_css_viewport_width(void);
 float cwv_css_viewport_height(void);
+/* Canvas bitmap cap: a memory budget per port, not a layout constant.
+ * Desktop ports raise it at boot; consoles keep the 1024x768 default. */
+void cwv_css_set_canvas_limit(int w, int h);
+int cwv_css_canvas_max_width(void);
+int cwv_css_canvas_max_height(void);
 void parse_css(CwvRenderer *r, const char *css);        /* collect rules */
 /* Project scroll:off (cwv_project.h): append AFTER the page's own rules
  * so overflow: hidden wins and scrolling clamps to 0. */
