@@ -58,15 +58,46 @@ optimize_web() {
     win|windows|desktop) cwa_profile=windows ;;
     *)                cwa_profile=native ;;
   esac
-  if command -v python3 >/dev/null 2>&1; then
-    local sound target
+  if [[ "${CWV_SKIP_AUDIO:-0}" == "1" ]]; then
+    # (128) Audio conversion is the slowest stage of a build: every lossy source
+    # goes through FFmpeg. --skip-audio stages the sources untouched, which is
+    # what you want while iterating on anything that is not the audio itself.
+    cwv_warn "${label}: --skip-audio set; audio sources staged unconverted"
+  elif command -v python3 >/dev/null 2>&1; then
+    # Packed audio is cached across builds, keyed by source path, size and mtime
+    # plus the profile, so a rebuild only pays for assets that actually changed.
+    local cache_dir="$ROOT/build/.cwa-cache/$cwa_profile"
+    local sound target key cache_file
+    mkdir -p "$cache_dir" 2>/dev/null || cache_dir=""
     while IFS= read -r -d '' sound; do
       target="${sound%.*}.cwa"
       if [[ -f "$target" ]]; then
         cwv_warn "${label}: keeping pre-packed $(basename "$target") (raw $(basename "$sound") left untouched)"
         continue
       fi
+      key=""
+      if [[ -n "$cache_dir" ]]; then
+        key="$(python3 - "$sound" <<'CWV_CWA_KEY'
+import hashlib, os, sys
+path = os.path.abspath(sys.argv[1])
+try:
+    st = os.stat(path)
+except OSError:
+    raise SystemExit(0)
+print(hashlib.sha1(("%s|%d|%d" % (path, st.st_size, int(st.st_mtime))).encode()).hexdigest()[:20])
+CWV_CWA_KEY
+)"
+      fi
+      cache_file="${cache_dir:+$cache_dir/}$key.cwa"
+      if [[ -n "$key" && -f "$cache_file" ]]; then
+        if cp "$cache_file" "$target" 2>/dev/null; then
+          rm -f "$sound"
+          cwv_ok "[cwa] reused cached $(basename "$target") (profile $cwa_profile)"
+          continue
+        fi
+      fi
       if python3 "$ROOT/tools/cwa_pack.py" pack "$sound" "$target" --profile "$cwa_profile" >/dev/null; then
+        [[ -n "$key" ]] && cp "$target" "$cache_file" 2>/dev/null || true
         rm -f "$sound"
         cwv_ok "[cwa] packed $(basename "$target") (profile $cwa_profile)"
       else

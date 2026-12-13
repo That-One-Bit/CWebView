@@ -54,6 +54,7 @@ Usage: ./build.sh [target] [extra args...]
            no target + a terminal = interactive menu
            (the prompt takes extra args too: "vita -y" == build.sh vita -y)
 
+  --skip-audio  stage audio sources unconverted (skips the slow FFmpeg stage)
   --webapp DIR  build using this exact web-content directory (all platforms)
   extra args pass through to the chosen build script
   (e.g. -y, --debug for vita).
@@ -286,6 +287,7 @@ main() {
     arg="${args[i]}"
     case "$arg" in
       --webapp)      rest+=("$arg" "${args[i+1]:-}"); i=$((i+2)); continue ;;
+      --skip-audio)  export CWV_SKIP_AUDIO=1; i=$((i+1)); continue ;;
       --webapp=*)    rest+=("$arg"); i=$((i+1)); continue ;;
       init|--help|-h|--resolve)
                      run_one "${args[@]}"; return $? ;;

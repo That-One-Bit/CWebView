@@ -1,3 +1,23 @@
+## 2026-12-12 - Audio conversion stops being a tax on every build
+
+- **`--skip-audio` (128).** `./build.sh <targets> --skip-audio`, or
+  `CWV_SKIP_AUDIO=1`, stages audio sources unconverted. Useful while iterating
+  on anything that is not the audio itself.
+- **Packed audio is cached across builds.** `tools/optimize_web.sh` keeps
+  packed containers in `build/.cwa-cache/<profile>/`, keyed by source path,
+  size, mtime and profile. A rebuild re-packs only what changed; verified with
+  a two-run test showing `reused cached sn_ClueScroll.cwa` on the second pass.
+  Delete the cache directory to force a full re-pack.
+- **Audit notes** (no code change needed, recorded so they are not re-derived):
+  WebGL scissor clipping is applied in the rasteriser; z-index paint ordering
+  exists; `texImage2D(..., null)` already allocated storage correctly;
+  `position: fixed` is viewport-anchored by subtracting the content origin.
+- **Known gaps confirmed by the audit**: the audio engine plays one sound at a
+  time (`cwv_audio_play_url` stops the previous one, so music and effects cut
+  each other off); `position: sticky` renders as relative; `blendFuncSeparate`
+  alpha factors are ignored and blend modes are reduced to the three common
+  source/destination combinations.
+
 ## 2026-12-12 - The Vita link that broke when WebGL arrived
 
 - **`vita-elf-create` segment overlap fixed (127).** Adding `cwv_gl.c` pushed the

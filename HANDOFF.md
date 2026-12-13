@@ -479,6 +479,17 @@ After audio is stable, move to language/i18n, then WebGL feasibility/prototype, 
 
 ---
 
+### Audio conversion is the slow stage, and now it is optional
+
+Every lossy audio source goes through FFmpeg during staging. Two things make
+that cheap when it matters:
+
+- `./build.sh <targets> --skip-audio` (or `CWV_SKIP_AUDIO=1`) stages audio
+  sources unconverted. Use it while iterating on anything that is not audio.
+- Packed results are cached in `build/.cwa-cache/<profile>/`, keyed by source
+  path, size, mtime and profile, so a rebuild only pays for changed assets.
+  Delete that directory to force a full re-pack.
+
 ## 9. Build and test workflow
 
 Read `BUILD_NOTES.md`, `docs/BUILD_OUTPUT.md`, and the per-platform README before changing build scripts. Build scripts now expect developer-managed SDK/toolchain installations; do not reintroduce automatic package/SDK installation without explicit user direction.
