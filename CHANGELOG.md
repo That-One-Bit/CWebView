@@ -1,3 +1,20 @@
+## 2026-12-12 - The Vita link that broke when WebGL arrived
+
+- **`vita-elf-create` segment overlap fixed (127).** Adding `cwv_gl.c` pushed the
+  executable far enough that the SCE module block no longer fitted in the gap
+  between the first and second loadable segments: `Cannot allocate 3764 bytes
+  for SCE data at end of segment 0; segment 1 overlaps`. Vita segments are now
+  linked with `-z max-page-size=0x100000` (`CWV_VITA_SEGMENT_ALIGN`, a cache
+  variable), which leaves a large, effectively constant gap. The cost is virtual
+  padding, at most 1MB in the packaged eboot.
+- **`./build.sh all` no longer corrupts its own target list.** The "all"
+  expansion reused the outer loop variable while deduplicating, so the walk
+  could skip or repeat platforms. Inner loop now uses its own variable.
+- **Failure handling verified.** `./build.sh vita linux -y` with a failing first
+  target still builds the second and prints `vita: FAILED` / `linux: ok`.
+- HANDOFF.md gained a troubleshooting entry for the overlap, including the
+  `0x400000` fallback.
+
 ## 2026-12-12 - Several platforms in one command, and the handoff brought current
 
 - **`build.sh` takes multiple platforms (126).** `./build.sh linux windows`

@@ -268,6 +268,16 @@ else()
   add_definitions(-DCWV_VITA_NO_PTHREAD=1)
 endif()
 
+# (127) vita-elf-create appends the SCE module block (about 3.7KB here) at the
+# end of the first loadable segment and aborts with "segment 1 overlaps" when
+# the next segment begins inside that window. The gap it gets is only what is
+# left over from the linker's page alignment, so it shrinks towards zero as the
+# executable grows; adding cwv_gl.c was enough to cross it on a real build.
+# Aligning segments to 1MB leaves a large, effectively constant gap. The cost is
+# virtual padding, at most 1MB of file growth in the packaged eboot.
+set(CWV_VITA_SEGMENT_ALIGN "0x100000" CACHE STRING
+    "Linker segment alignment for the Vita ELF; raise it if vita-elf-create reports a segment overlap")
+
 set(VITA_PORT_LIBS
   freetype
   png
@@ -282,6 +292,7 @@ set(VITA_PORT_LIBS
 )
 
 target_link_libraries(${VITA_TARGET}
+  "-Wl,-z,max-page-size=${CWV_VITA_SEGMENT_ALIGN}"
   -Wl,--start-group
   vita2d
   SceAudio_stub

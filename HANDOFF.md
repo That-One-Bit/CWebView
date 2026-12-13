@@ -576,6 +576,14 @@ For native builds, use the developer's installed VitaSDK, devkitPro/wut, devkitP
 
 ## 10. Important troubleshooting notes
 
+**`vita-elf-create: Cannot allocate N bytes for SCE data at end of segment 0;
+segment 1 overlaps`.** The tool appends the SCE module block at the end of the
+first loadable segment and needs a few KB of gap before the next one. The gap is
+only the leftover of the linker's page alignment, so it collapses as the
+executable grows. Build 127 aligns Vita segments to 1MB
+(`CWV_VITA_SEGMENT_ALIGN`, a CMake cache variable) which leaves a large gap;
+raise it to `0x400000` if it ever reports an overlap again.
+
 - **Already-packed CWA:** if an asset is already CWA, validate/copy it. Do not pass its bytes to a source-format packer as if they were WAV/MP3/etc. The earlier Windows playback confusion came from this mistake, not a device-startup race.
 - **Build script behavior:** do not restore package-manager/SDK bootstrap steps. The developer manages the toolchains. Skip installation prompts for dependencies already installed; do not warn about optional dependencies that are not needed for the selected build.
 - **Wii U object collisions:** object output paths must preserve source-relative paths. Basename-only object names can overwrite same-named objects and cause misleading undefined references at link time.

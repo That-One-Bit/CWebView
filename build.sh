@@ -313,13 +313,13 @@ main() {
     if [[ "${t,,}" == "all" ]]; then
       for u in "${TARGETS[@]}"; do
         seen=0
-        for t in "${order[@]:-}"; do [[ "$t" == "$u" ]] && seen=1; done
+        for v in "${order[@]:-}"; do [[ "$v" == "$u" ]] && seen=1; done
         (( seen )) || order+=("$u")
       done
     else
       u="$(resolve_target "$t")"
       seen=0
-      for t in "${order[@]:-}"; do [[ "$t" == "$u" ]] && seen=1; done
+      for v in "${order[@]:-}"; do [[ "$v" == "$u" ]] && seen=1; done
       (( seen )) || order+=("$u")
     fi
   done
